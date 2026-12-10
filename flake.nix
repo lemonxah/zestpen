@@ -77,6 +77,7 @@
               ln -s zestpen-server $out/bin/drawing-tablet
 
               # Desktop file
+              install -Dm644 pkg/60-zestpen.rules $out/lib/udev/rules.d/60-zestpen.rules
               install -Dm644 pkg/zestpen.desktop \
                 $out/share/applications/zestpen.desktop
 
@@ -96,7 +97,7 @@
 
             meta = with final.lib; {
               description = "Stream your desktop to an Android tablet and use it as a drawing tablet";
-              homepage = "https://github.com/lemonxah/drawing_tablet";
+              homepage = "https://github.com/lemonxah/zestpen";
               license = licenses.mit;
               platforms = platforms.linux;
               mainProgram = "zestpen-server";

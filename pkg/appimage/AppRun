@@ -1,0 +1,11 @@
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/zestpen"
+mkdir -p "$CACHE"
+
+unset GST_PLUGIN_PATH GST_PLUGIN_PATH_1_0
+export GST_PLUGIN_SYSTEM_PATH_1_0="$HERE/usr/lib/gstreamer-1.0"
+export GST_PLUGIN_SCANNER_1_0="$HERE/usr/libexec/gst-plugin-scanner"
+export GST_REGISTRY_1_0="$CACHE/gstreamer-registry.bin"
+
+exec "$HERE/usr/bin/zestpen-server" "$@"

@@ -25,3 +25,7 @@ devenv.lock
 # OS
 .DS_Store
 Thumbs.db
+/pkg/deb/*.deb
+/pkg/deb/zestpen_*/
+/pkg/deb/ppa/
+/pkg/rpm/rpmbuild/

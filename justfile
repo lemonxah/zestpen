@@ -121,4 +121,61 @@ all: build android-build
 clean-all: clean android-clean
 
 # Full release build
-release: build-release android-build-release
+release-build: build-release android-build-release
+
+# === Releases ===
+
+[doc('Show the current version')]
+version:
+    @sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1
+
+[doc('Set the version everywhere: just bump 1.2.0')]
+bump new_version:
+    sed -i '0,/^version = ".*"/s//version = "{{new_version}}"/' Cargo.toml
+    cargo update --workspace
+    sed -i 's/^pkgver=.*/pkgver={{new_version}}/' PKGBUILD
+    sed -i 's/^\( *version = "\)[^"]*";/\1{{new_version}}";/' flake.nix
+    sed -i 's/^Version:.*/Version:        {{new_version}}/' pkg/rpm/zestpen.spec
+    grep -q 'versionName = "{{new_version}}"' android/app/build.gradle.kts || perl -pi -e 's/(versionCode = )(\d+)/$1 . ($2 + 1)/e; s/versionName = "[^"]*"/versionName = "{{new_version}}"/' android/app/build.gradle.kts
+    @echo "Bumped to {{new_version}}"
+
+[doc('Test, bump, commit, tag, push, then publish to GitHub, the PPA and the AUR. Optional message: just release 1.2.0 "fix pressure"')]
+release new_version msg="":
+    @test "$(git branch --show-current)" = main || { echo "Switch to main first."; exit 1; }
+    @git diff --quiet HEAD || { echo "There are uncommitted changes. Commit them first: the tests run on the files on disk, but the release is made from what is committed."; exit 1; }
+    @test -z "$(git ls-files --others --exclude-standard)" || { echo "There are untracked files. Commit or remove them first."; exit 1; }
+    pkg/deb/release-ppa.sh --dry-run >/dev/null
+    pkg/aur/release-aur.sh --dry-run
+    cargo test --locked
+    just bump {{new_version}}
+    git add Cargo.toml Cargo.lock PKGBUILD flake.nix pkg/rpm/zestpen.spec android/app/build.gradle.kts
+    if git diff --cached --quiet; then \
+        echo "Version bump already committed; continuing release"; \
+    else \
+        git commit -m "v{{new_version}}{{ if msg != "" { ": " + msg } else { "" } }}"; \
+    fi
+    git tag -a "v{{new_version}}" -m "v{{new_version}}{{ if msg != "" { ": " + msg } else { "" } }}"
+    git push origin main "v{{new_version}}"
+    gh release create "v{{new_version}}" --repo lemonxah/zestpen --title "ZestPen {{new_version}}" --generate-notes
+    just ppa
+    just aur
+
+[doc('Build, sign and upload this version to the Ubuntu PPA. Options go to pkg/deb/release-ppa.sh: just ppa --rev 2')]
+ppa *options:
+    pkg/deb/release-ppa.sh {{options}}
+
+[doc('Publish this version to the AUR. Options go to pkg/aur/release-aur.sh: just aur --rel 2')]
+aur *options:
+    pkg/aur/release-aur.sh {{options}}
+
+[doc('Build a .deb inside a container: pkg/deb/zestpen_<version>-<image>_amd64.deb')]
+deb image="ubuntu:24.04":
+    pkg/deb/build-deb.sh --container {{image}}
+
+[doc('Build an .rpm inside a Fedora container: pkg/rpm/rpmbuild/RPMS/')]
+rpm image="fedora:latest":
+    pkg/rpm/build-rpm.sh --container {{image}}
+
+[doc('Build an AppImage inside an Ubuntu 24.04 container: target/appimage/zestpen-<version>-x86_64.AppImage')]
+appimage:
+    pkg/appimage/build-appimage.sh

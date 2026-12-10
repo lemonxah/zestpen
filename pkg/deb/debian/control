@@ -1,0 +1,48 @@
+Source: zestpen
+Section: graphics
+Priority: optional
+Maintainer: Ryno Kotze <lemon.xah@gmail.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ rustc (>= 1.88) | rustc-1.91 | rustc-1.89,
+ cargo (>= 1.88) | cargo-1.91 | cargo-1.89,
+ build-essential,
+ pkgconf | pkg-config,
+ clang,
+ libclang-dev,
+ libpipewire-0.3-dev,
+ libgstreamer1.0-dev,
+ libgstreamer-plugins-base1.0-dev,
+Standards-Version: 4.7.0
+Homepage: https://github.com/lemonxah/zestpen
+Rules-Requires-Root: no
+
+Package: zestpen
+Architecture: amd64 arm64
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ pipewire (>= 0.3),
+ xdg-desktop-portal,
+ avahi-daemon,
+ avahi-utils,
+ udev,
+ gstreamer1.0-plugins-base,
+ gstreamer1.0-plugins-ugly,
+ libegl1,
+ libgl1,
+ libwayland-client0,
+ libwayland-egl1,
+ libx11-6,
+ libxcursor1,
+ libxi6,
+ libxkbcommon0,
+ libxkbcommon-x11-0,
+ libxrandr2,
+Recommends:
+ gstreamer1.0-plugins-bad,
+ gstreamer1.0-vaapi,
+Description: Use an Android tablet as a pen display
+ ZestPen streams your screen to an Android tablet over Wi-Fi and sends the
+ tablet's pen back as a graphics tablet with pressure, tilt and hover. This
+ package is the server; the tablet needs the ZestPen Android app.

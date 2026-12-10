@@ -4,12 +4,13 @@ pkgver=1.1.0
 pkgrel=1
 pkgdesc="Stream your desktop to an Android tablet and use it as a drawing tablet"
 arch=('x86_64')
-url="https://github.com/lemonxah/drawing_tablet"
+url="https://github.com/lemonxah/zestpen"
 license=('MIT')
 depends=(
     'gstreamer'
     'gst-plugins-base'
     'gst-plugins-good'
+    'gst-plugins-ugly'
     'gst-plugins-bad'      # For VA-API encoder
     'gst-plugin-va'        # VA-API GStreamer plugin
     'pipewire'
@@ -36,26 +37,26 @@ source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {
-    cd "drawing_tablet-$pkgver"
+    cd "zestpen-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
     cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-    cd "drawing_tablet-$pkgver"
+    cd "zestpen-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
     cargo build --release --locked --bin zestpen-server
 }
 
 check() {
-    cd "drawing_tablet-$pkgver"
+    cd "zestpen-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
     cargo test --release --locked --bin zestpen-server
 }
 
 package() {
-    cd "drawing_tablet-$pkgver"
+    cd "zestpen-$pkgver"
     
     # Install binary
     install -Dm755 "target/release/zestpen-server" "$pkgdir/usr/bin/zestpen-server"
@@ -67,6 +68,8 @@ package() {
     # Install icon
     install -Dm644 "crates/zestpen-server/assets/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/zestpen.png"
     
+    install -Dm644 "pkg/60-zestpen.rules" "$pkgdir/usr/lib/udev/rules.d/60-zestpen.rules"
+
     # Install license
     install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     

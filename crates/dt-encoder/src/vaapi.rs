@@ -156,7 +156,25 @@ impl VideoEncoder {
                             bitrate = config.bitrate,
                             keyframe = config.keyframe_interval,
                         );
+                        let openh264_str = format!(
+                            "appsrc name=src format=time is-live=true do-timestamp=true \
+                             caps=video/x-raw,format=BGRA,width={width},height={height},framerate={fps}/1 ! \
+                             videoconvert ! \
+                             openh264enc usage-type=screen complexity=low rate-control=bitrate \
+                             bitrate={bitrate} gop-size={keyframe} ! \
+                             video/x-h264,stream-format=byte-stream,alignment=au ! \
+                             appsink name=sink emit-signals=true sync=false",
+                            width = config.width,
+                            height = config.height,
+                            fps = config.fps,
+                            bitrate = config.bitrate * 1000,
+                            keyframe = config.keyframe_interval,
+                        );
                         gst::parse::launch(&x264_str)
+                            .or_else(|e| {
+                                warn!("x264 not available ({e}), falling back to OpenH264");
+                                gst::parse::launch(&openh264_str)
+                            })
                             .map_err(|e| EncoderError::PipelineCreation(e.to_string()))?
                     }
                 }

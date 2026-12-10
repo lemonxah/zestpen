@@ -28,6 +28,33 @@ The result is a Cintiq-like experience on your Android tablet, entirely over WiF
 
 ---
 
+## 📥 Install
+
+Install the **ZestPen** app from [Google Play](https://play.google.com/store/apps/details?id=com.drawingtablet) on the tablet, and the server on your computer. Start the server with `zestpen-server` or from your app menu.
+
+**Arch Linux:**
+```bash
+paru -S zestpen
+```
+
+**Ubuntu 24.04 and 26.04:**
+```bash
+sudo add-apt-repository ppa:lemonxah/tools
+sudo apt install zestpen
+```
+
+**Debian and Fedora:** download the `.deb` or `.rpm` for your version from the [latest release](https://github.com/lemonxah/zestpen/releases/latest), then run one of:
+```bash
+sudo apt install ./zestpen_*.deb
+sudo dnf install ./zestpen-*.rpm
+```
+
+**Other distros:** download the AppImage from the [latest release](https://github.com/lemonxah/zestpen/releases/latest), make it executable and run it. You also need the [udev rule](#2-set-up-udev-rules-important).
+
+The packages set up the udev rule for you. You can also [use Nix](#nix--nixos) or build from source, below.
+
+---
+
 ## 🛠️ Prerequisites
 
 ### Linux Server
@@ -97,7 +124,7 @@ A Nix flake is provided for reproducible builds and easy integration.
 
 #### Run directly (no install)
 ```bash
-nix run github:lemonxah/drawing_tablet
+nix run github:lemonxah/zestpen
 ```
 
 #### NixOS (system-wide)
@@ -106,7 +133,7 @@ Add to your `flake.nix` inputs and apply the overlay:
 
 ```nix
 {
-  inputs.zestpen.url = "github:lemonxah/drawing_tablet";
+  inputs.zestpen.url = "github:lemonxah/zestpen";
 
   outputs = { nixpkgs, zestpen, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
@@ -123,7 +150,7 @@ Add to your `flake.nix` inputs and apply the overlay:
 
 ```nix
 {
-  inputs.zestpen.url = "github:lemonxah/drawing_tablet";
+  inputs.zestpen.url = "github:lemonxah/zestpen";
 
   outputs = { nixpkgs, home-manager, zestpen, ... }: {
     homeConfigurations.myuser = home-manager.lib.homeManagerConfiguration {
@@ -140,10 +167,10 @@ Add to your `flake.nix` inputs and apply the overlay:
 
 ```bash
 # Using the flake dev shell
-nix develop github:lemonxah/drawing_tablet
+nix develop github:lemonxah/zestpen
 
 # Or clone and use devenv
-git clone https://github.com/lemonxah/drawing_tablet && cd drawing_tablet
+git clone https://github.com/lemonxah/zestpen && cd zestpen
 devenv shell
 ```
 
@@ -168,6 +195,8 @@ just build-release
 ```
 
 ### 2. Set up udev Rules (Important!)
+The Arch, Debian, Ubuntu and Fedora packages do this for you. Follow it if you use the AppImage or built from source.
+
 To allow the server to create virtual input devices without `sudo`, you need a udev rule.
 
 Create `/etc/udev/rules.d/99-drawing-tablet.rules`:

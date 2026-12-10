@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+cd "$PROJECT_DIR"
+
+if [ "${1:-}" != "--container" ] && [ ! -f /etc/fedora-release ]; then
+    echo "Not a Fedora system: building in a fedora:latest container instead"
+    set -- --container
+fi
+
+if [ "${1:-}" = "--container" ]; then
+    IMAGE="${2:-fedora:latest}"
+    ENGINE=$(command -v podman || command -v docker || true)
+    [ -n "$ENGINE" ] || { echo "podman or docker is required for --container" >&2; exit 1; }
+    TAG="zestpen-rpm-build:${IMAGE//[:\/]/-}"
+    PULL_ARG=--pull=newer
+    [[ "$ENGINE" == *docker ]] && PULL_ARG=--pull
+    "$ENGINE" build "$PULL_ARG" --build-arg "BASE=$IMAGE" -t "$TAG" -f "$SCRIPT_DIR/Containerfile" "$SCRIPT_DIR"
+    USER_ARGS=()
+    [[ "$ENGINE" == *docker ]] && USER_ARGS=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
+    "$ENGINE" run --rm "${USER_ARGS[@]}" \
+        -v "$PROJECT_DIR:/src:Z" -w /src \
+        "$TAG" pkg/rpm/build-rpm.sh
+    exit 0
+fi
+
+VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+echo "Building ZestPen v${VERSION} .rpm..."
+
+RPMBUILD_DIR="$SCRIPT_DIR/rpmbuild"
+mkdir -p "$RPMBUILD_DIR"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+
+tar -czf "$RPMBUILD_DIR/SOURCES/zestpen-${VERSION}.tar.gz" \
+    --transform "s,^,zestpen-${VERSION}/," \
+    Cargo.toml Cargo.lock LICENSE README.md crates vendor pkg/zestpen.desktop pkg/60-zestpen.rules
+
+cp "$SCRIPT_DIR/zestpen.spec" "$RPMBUILD_DIR/SPECS/"
+
+rpmbuild --define "_topdir $RPMBUILD_DIR" -bb "$RPMBUILD_DIR/SPECS/zestpen.spec"
+
+echo ""
+echo "RPM built in: $RPMBUILD_DIR/RPMS/"
+find "$RPMBUILD_DIR/RPMS/" -name "*.rpm" -print

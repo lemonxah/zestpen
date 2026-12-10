@@ -1,0 +1,41 @@
+#!/usr/bin/make -f
+
+export DH_VERBOSE = 1
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR = $(CURDIR)/target
+
+RUST_BIN := $(lastword $(sort $(wildcard /usr/lib/rust-1.*/bin)))
+ifneq ($(RUST_BIN),)
+export PATH := $(RUST_BIN):$(PATH)
+endif
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	@test -d cargo-vendor || { echo "cargo-vendor/ is missing. Make the source tarball with pkg/deb/make-orig.sh." >&2; exit 1; }
+	mkdir -p $(CARGO_HOME)
+	printf '%s\n' \
+	  '[source.crates-io]' 'replace-with = "vendored-sources"' \
+	  '[source.vendored-sources]' 'directory = "$(CURDIR)/cargo-vendor"' \
+	  > $(CARGO_HOME)/config.toml
+
+override_dh_auto_build:
+	cargo --version
+	cargo build --release --offline --locked --bin zestpen-server
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -Dm755 target/release/zestpen-server debian/zestpen/usr/bin/zestpen-server
+	install -Dm644 pkg/zestpen.desktop debian/zestpen/usr/share/applications/zestpen.desktop
+	install -Dm644 crates/zestpen-server/assets/icon.png debian/zestpen/usr/share/icons/hicolor/256x256/apps/zestpen.png
+	install -Dm644 pkg/60-zestpen.rules debian/zestpen/usr/lib/udev/rules.d/60-zestpen.rules
+
+override_dh_dwz:
+
+override_dh_auto_clean:
+	rm -rf $(CARGO_HOME) target
+
+override_dh_clean:
+	dh_clean -Xcargo-vendor/

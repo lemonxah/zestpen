@@ -1,0 +1,29 @@
+ARG BASE=ubuntu:24.04
+FROM ${BASE}
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential pkg-config clang libclang-dev curl ca-certificates file patchelf \
+        libpipewire-0.3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+        libgstreamer1.0-0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-bad \
+        gstreamer1.0-plugins-ugly gstreamer1.0-vaapi \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
+    && chmod -R a+rwX /opt/cargo /opt/rustup
+
+RUN set -e; cd /opt; \
+    for tool in \
+        linuxdeploy=https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+        appimagetool=https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage; do \
+        name="${tool%%=*}"; \
+        curl -fsSLo "$name.AppImage" "${tool#*=}"; \
+        chmod +x "$name.AppImage"; \
+        "./$name.AppImage" --appimage-extract >/dev/null; \
+        mv squashfs-root "$name"; \
+        rm "$name.AppImage"; \
+        ln -s "/opt/$name/AppRun" "/usr/local/bin/$name"; \
+    done; \
+    curl -fsSLo /opt/runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64; \
+    chmod -R a+rX /opt/linuxdeploy /opt/appimagetool /opt/runtime-x86_64
