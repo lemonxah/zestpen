@@ -21,7 +21,8 @@ use dt_protocol::{
 };
 use gui::{DtServerApp, ServerStats};
 use network::{TcpMessage, TcpServer, UdpServer};
-use std::net::SocketAddr;
+use std::io::Read;
+use std::net::{IpAddr, SocketAddr};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -38,14 +39,32 @@ struct AvahiService {
 }
 
 impl AvahiService {
-    fn start(name: &str, port: u16) -> Option<Self> {
-        Command::new("avahi-publish")
+    async fn start(name: &str, port: u16) -> Result<Self, String> {
+        let child = Command::new("avahi-publish")
             .args(["-s", name, "_drawingtablet._udp", &port.to_string()])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
-            .ok()
-            .map(|child| Self { child })
+            .map_err(|e| format!("could not run avahi-publish: {e}"))?;
+        let mut service = Self { child };
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        match service.child.try_wait() {
+            Ok(None) => Ok(service),
+            Ok(Some(status)) => {
+                let mut reason = String::new();
+                if let Some(mut stderr) = service.child.stderr.take() {
+                    let _ = stderr.read_to_string(&mut reason);
+                }
+                let reason = reason.trim();
+                Err(if reason.is_empty() {
+                    format!("avahi-publish stopped ({status})")
+                } else {
+                    reason.to_string()
+                })
+            }
+            Err(e) => Err(format!("could not check avahi-publish: {e}")),
+        }
     }
 }
 
@@ -57,13 +76,11 @@ impl Drop for AvahiService {
 }
 
 fn get_hostname() -> String {
-    Command::new("hostname")
-        .output()
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|name| name.trim().to_string())
         .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "Unknown".to_string())
-        .trim()
-        .to_string()
 }
 
 fn main() -> Result<()> {
@@ -202,13 +219,16 @@ pub async fn run_server_async(
 
     // Advertise via mDNS so clients can discover us without a manual IP
     let service_name = format!("Drawing Tablet ({})", get_hostname());
-    let _avahi = match AvahiService::start(&service_name, config.port) {
-        Some(svc) => {
+    let _avahi = match AvahiService::start(&service_name, config.port).await {
+        Ok(svc) => {
             info!("Advertising as '{}' via mDNS", service_name);
             Some(svc)
         }
-        None => {
-            warn!("avahi-publish not available – mDNS discovery disabled");
+        Err(e) => {
+            warn!("mDNS discovery disabled: {}", e);
+            stats.lock().unwrap().log(format!(
+                "Tablets cannot find this server ({e}). Start avahi-daemon or enter the address in the app."
+            ));
             None
         }
     };
@@ -235,6 +255,12 @@ pub async fn run_server_async(
         running,
     )
     .await
+}
+
+fn reset_tablet(tablet: &mut VirtualTablet) {
+    if let Err(e) = tablet.reset_client_state() {
+        warn!("Failed to reset tablet state: {}", e);
+    }
 }
 
 async fn run_server(
@@ -294,6 +320,7 @@ async fn run_server(
     // Current connected client state
     struct ClientState {
         tcp_client_id: u64,
+        ip: IpAddr,
         udp_addr: Option<SocketAddr>, // Set when client sends UDP port info
     }
     let mut client: Option<ClientState> = None;
@@ -329,14 +356,12 @@ async fn run_server(
 
                         // Reset retimer for new client
                         event_retimer.reset();
-
-                        // For now, use the TCP address as the UDP address too
-                        // (client will be on the same IP, just different port for UDP)
-                        let udp_addr = SocketAddr::new(addr.ip(), addr.port());
+                        reset_tablet(&mut tablet);
 
                         client = Some(ClientState {
                             tcp_client_id: client_id,
-                            udp_addr: Some(udp_addr),
+                            ip: addr.ip(),
+                            udp_addr: None,
                         });
 
                         stats.lock().unwrap().log(format!("Tablet connected from {}", addr.ip()));
@@ -382,6 +407,7 @@ async fn run_server(
                                         info!("Client {} requested disconnect", c.tcp_client_id);
                                         tcp_server.disconnect_client(c.tcp_client_id).await;
                                         event_retimer.reset();
+                                        reset_tablet(&mut tablet);
                                         stats.lock().unwrap().log("Tablet disconnected".into());
                                         client = None;
                                     }
@@ -390,12 +416,16 @@ async fn run_server(
                                     }
                                     ControlPacket::SetUdpPort { port } => {
                                         // Client tells us which UDP port to send video to
-                                        if let Some(ref mut state) = client {
-                                            if let Some(ref mut udp) = state.udp_addr {
-                                                udp.set_port(*port);
-                                                info!("Client UDP port set to {}", port);
-                                            }
+                                        c.udp_addr = Some(SocketAddr::new(c.ip, *port));
+                                        keyframe_requested = true;
+                                        last_heartbeat = Instant::now();
+                                        info!("Client UDP port set to {}", port);
+                                    }
+                                    ControlPacket::SetFingerDrawing { enabled } => {
+                                        if let Err(e) = tablet.set_finger_drawing(*enabled) {
+                                            warn!("Failed to set finger drawing: {}", e);
                                         }
+                                        info!("Finger drawing {}", if *enabled { "on" } else { "off" });
                                     }
                                     _ => {}
                                 }
@@ -438,6 +468,7 @@ async fn run_server(
                     if !tcp_server.is_client_connected(c.tcp_client_id).await {
                         info!("Client {} disconnected", c.tcp_client_id);
                         event_retimer.reset();
+                        reset_tablet(&mut tablet);
                         client = None;
                     }
                 }
@@ -459,7 +490,7 @@ async fn run_server(
         }
 
         // 1. Send captured frames to encoder
-        if client.is_some() {
+        if client.as_ref().is_some_and(|c| c.udp_addr.is_some()) {
             while let Some(frame) = capture.try_recv_frame() {
                 stats_captured += 1;
                 match frame_tx.try_send(frame) {
@@ -539,8 +570,8 @@ async fn run_server(
         }
 
         // Send heartbeat every second via TCP
-        if client.is_some() && last_heartbeat.elapsed() > Duration::from_secs(1) {
-            if let Some(ref c) = client {
+        if last_heartbeat.elapsed() > Duration::from_secs(1) {
+            if let Some(c) = client.as_ref().filter(|c| c.udp_addr.is_some()) {
                 let heartbeat = encode_control(&ControlPacket::Heartbeat)?;
                 let _ = tcp_server.send_to_client(c.tcp_client_id, &heartbeat).await;
             }

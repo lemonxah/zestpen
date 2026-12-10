@@ -147,7 +147,7 @@ devenv shell
 
 ### Android Client
 *   **Android Studio** (Koala or newer recommended).
-*   **Android SDK Platform 34** (Android 14).
+*   **Android SDK Platform 35**. The app runs on Android 8 (API 26) and newer.
 *   **NDK** (Side-by-side).
 
 ---
@@ -210,8 +210,8 @@ Select that same monitor in the sharing dialog. Other desktops require mapping
 **Drawing Tablet Pen** and **Drawing Tablet Touch** through desktop settings.
 Keyboard focus still follows the desktop's normal window activation rules.
 
-All changes are server-side and use the existing APK protocol. Use the server's
-shown port (default **9999**) in the app; older APKs may prefill **9867**. Existing
+All changes are server-side and use the existing APK protocol. The default port
+is **9999**; older APKs may use **9867**. Existing
 saved server addresses can keep their current port by setting the server to match.
 The APK does not send its video viewport geometry, so a client-side letterboxing
 coordinate mismatch cannot be corrected reliably on the server alone.
@@ -220,12 +220,13 @@ coordinate mismatch cannot be corrected reliably on the server alone.
 1.  Open the **Drawing Tablet** app on Android.
 2.  The app will automatically scan for the server on your local network.
 3.  When your computer appears in the list, **tap it to connect**.
+    *   If it does not appear, type the address shown in the server window (for example `192.168.1.10:9999`).
     *   *Optional:* Check **"Remember this server"** to auto-connect in the future.
 
 ### 3. Draw!
 *   **Pen:** Drawing, pressure, and tilt should work immediately in GIMP/Krita/Blender.
 *   **Touch:**
-    *   **1 Finger:** Ignored (to prevent accidental drawing).
+    *   **1 Finger:** Ignored by default. Tap the pencil button in the app to draw with one finger on tablets without a stylus.
     *   **2+ Fingers:** Zoom/Pan/Rotate gestures.
 
 ---
@@ -290,6 +291,11 @@ We use the Linux kernel's `uinput` module to create two virtual devices:
 **Q: Connection fails immediately.**
 *   Check your firewall (`sudo ufw allow 9999/tcp` and `sudo ufw allow 9999/udp`).
 *   Ensure both devices are on the same 5GHz WiFi network.
+
+**Q: The app never finds the server.**
+*   Start Avahi on the computer: `sudo systemctl enable --now avahi-daemon`.
+*   Allow mDNS through your firewall (UDP port 5353).
+*   Or enter the server address in the app instead.
 
 **Q: "Failed to create virtual device" error.**
 *   You missed the **udev rules** step. Run the commands in the Installation section or run the server with `sudo` (not recommended).

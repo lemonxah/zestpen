@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
@@ -40,6 +41,8 @@ fun StreamScreen(
     videoPackets: Channel<VideoPacket>,
     width: Int,
     height: Int,
+    fingerDrawing: Boolean,
+    onFingerDrawingChange: (Boolean) -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -48,13 +51,17 @@ fun StreamScreen(
     var viewHeight by remember { mutableIntStateOf(1) }
     var showStats by remember { mutableStateOf(false) }
 
-    val decoder = remember { VideoDecoder() }
+    val decoder = remember { VideoDecoder(onKeyframeNeeded = client::requestKeyframe) }
     val fps by decoder.fps.collectAsState()
 
     DisposableEffect(Unit) {
         onDispose {
             decoder.close()
         }
+    }
+
+    LaunchedEffect(client, fingerDrawing) {
+        client.setFingerDrawing(fingerDrawing)
     }
 
     // Black background behind the video so letterboxing margins are black
@@ -69,8 +76,7 @@ fun StreamScreen(
                 SurfaceView(context).apply {
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) {
-                            decoder.configure(width, height, holder.surface)
-                            decoder.startDecoding(videoPackets)
+                            decoder.start(width, height, holder.surface, videoPackets)
                             isDecoderReady = true
                             client.requestKeyframe()
                         }
@@ -155,13 +161,40 @@ fun StreamScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(12.dp)
             ) {
-                var isTouchEnabled by remember { mutableStateOf(true) }
+                var isTouchEnabled by remember { mutableStateOf(InputCapture.isTouchEnabled) }
+
+                IconButton(
+                    onClick = {
+                        val enabled = !fingerDrawing
+                        onFingerDrawingChange(enabled)
+                        if (enabled) {
+                            isTouchEnabled = true
+                            InputCapture.isTouchEnabled = true
+                        }
+                    },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = if (fingerDrawing)
+                            MaterialTheme.colorScheme.primary
+                        else
+                            Color.Black.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = if (fingerDrawing) "Finger Drawing On" else "Finger Drawing Off",
+                        tint = Color.White
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
 
                 // Touch Toggle (Hand/Finger)
                 IconButton(
                     onClick = {
                         isTouchEnabled = !isTouchEnabled
                         InputCapture.isTouchEnabled = isTouchEnabled
+                        if (!isTouchEnabled) onFingerDrawingChange(false)
                     },
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = if (isTouchEnabled) 

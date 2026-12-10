@@ -4,6 +4,7 @@
 //! and multitouch events into the Linux input subsystem.
 
 mod events;
+mod finger;
 mod gesture;
 mod retimer;
 mod tablet;

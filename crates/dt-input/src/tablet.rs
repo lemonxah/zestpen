@@ -1,6 +1,7 @@
 //! Virtual tablet device implementation using uinput.
 
 use crate::events::*;
+use crate::finger::{FingerAction, FingerDrawing};
 use dt_protocol::InputEvent;
 use evdev::{
     uinput::{VirtualDevice, VirtualDeviceBuilder},
@@ -57,6 +58,7 @@ pub struct VirtualTablet {
     last_pen_activity: Option<Instant>,
     touch_slots: Vec<TouchSlot>,
     current_slot: u8,
+    finger: FingerDrawing,
     width: u32,
     height: u32,
 }
@@ -227,6 +229,7 @@ impl VirtualTablet {
             last_pen_activity: None,
             touch_slots: (0..MT_SLOTS).map(|_| TouchSlot::default()).collect(),
             current_slot: 0,
+            finger: FingerDrawing::default(),
             width,
             height,
         })
@@ -264,6 +267,9 @@ impl VirtualTablet {
                     .is_some_and(|t| t.elapsed() < PALM_REJECTION_TIMEOUT);
                 self.last_pen_activity = Some(Instant::now());
 
+                let actions = self.finger.cancel();
+                self.apply_finger_actions(actions)?;
+
                 if !was_active {
                     // Force release all active touches
                     self.release_all_touches()?;
@@ -286,7 +292,9 @@ impl VirtualTablet {
                         return Ok(());
                     }
                 }
-                self.touch_down(*id, *x, *y)
+                self.touch_down(*id, *x, *y)?;
+                let actions = self.finger.touch_down(*id, *x, *y);
+                self.apply_finger_actions(actions)
             }
             InputEvent::TouchMove { id, x, y } => {
                 if let Some(last) = self.last_pen_activity {
@@ -296,15 +304,55 @@ impl VirtualTablet {
                         return Ok(());
                     }
                 }
-                self.touch_move(*id, *x, *y)
+                self.touch_move(*id, *x, *y)?;
+                let actions = self.finger.touch_move(*id, *x, *y);
+                self.apply_finger_actions(actions)
             }
             InputEvent::TouchUp { id } => {
                 // Always process Up to clean up slots, even if we are in rejection mode.
                 // This ensures our internal state tracks reality as much as possible,
                 // although the "force release" above handles the OS side.
-                self.touch_up(*id)
+                self.touch_up(*id)?;
+                let actions = self.finger.touch_up(*id);
+                self.apply_finger_actions(actions)
             }
         }
+    }
+
+    pub fn set_finger_drawing(&mut self, enabled: bool) -> Result<(), TabletError> {
+        let actions = self.finger.set_enabled(enabled);
+        self.apply_finger_actions(actions)
+    }
+
+    pub fn reset_client_state(&mut self) -> Result<(), TabletError> {
+        self.finger = FingerDrawing::default();
+        if self.stylus_state.is_down {
+            self.stylus_up()?;
+        }
+        self.release_all_touches()
+    }
+
+    fn apply_finger_actions(&mut self, actions: Vec<FingerAction>) -> Result<(), TabletError> {
+        for action in actions {
+            match action {
+                FingerAction::Down { x, y } => self.stylus_down(&InputEvent::StylusDown {
+                    x,
+                    y,
+                    pressure: 1.0,
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                })?,
+                FingerAction::Move { x, y } => self.stylus_move(&InputEvent::StylusMove {
+                    x,
+                    y,
+                    pressure: 1.0,
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                })?,
+                FingerAction::Up => self.stylus_up()?,
+            }
+        }
+        Ok(())
     }
 
     /// Force release all active touch slots.
@@ -322,13 +370,14 @@ impl VirtualTablet {
         }
 
         info!(
-            "Palm Rejection triggered: Releasing {} active touches",
+            "Releasing {} active touches",
             active_slots.len()
         );
 
         for slot in active_slots {
             self.select_slot(slot)?;
             self.touch_slots[slot as usize].active = false;
+            self.touch_slots[slot as usize].reported_to_os = false;
 
             self.emit_touch(&[EvdevEvent::new(
                 EventType::ABSOLUTE,
@@ -563,7 +612,7 @@ impl VirtualTablet {
     }
 
     fn touch_down(&mut self, id: u32, x: f32, y: f32) -> Result<(), TabletError> {
-        let slot_idx = match self.find_free_slot() {
+        let slot_idx = match self.find_slot_for_id(id).or_else(|| self.find_free_slot()) {
             Some(s) => s,
             None => return Ok(()), // No free slots, ignore
         };
@@ -581,7 +630,7 @@ impl VirtualTablet {
             x: abs_x,
             y: abs_y,
             active: true,
-            reported_to_os: false,
+            reported_to_os: self.touch_slots[slot_idx as usize].reported_to_os,
         };
 
         self.sync_touch_state_to_os()

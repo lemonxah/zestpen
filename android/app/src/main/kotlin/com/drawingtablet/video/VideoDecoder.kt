@@ -2,6 +2,7 @@ package com.drawingtablet.video
 
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Build
 import android.util.Log
 import android.view.Surface
 import com.drawingtablet.network.VideoPacket
@@ -10,32 +11,26 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.nio.ByteBuffer
-import java.util.LinkedList
-import java.util.Queue
 
 private const val TAG = "VideoDecoder"
 private const val MIME_TYPE = "video/avc"
+private const val RETRY_DELAY_NS = 500_000_000L
+private val START_CODE = byteArrayOf(0, 0, 0, 1)
 
 /**
  * Hardware H.264 video decoder using MediaCodec.
  */
-class VideoDecoder {
+class VideoDecoder(private val onKeyframeNeeded: () -> Unit) {
+    private val lock = Any()
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
     private var decodeJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-    // Codec Specific Data (SPS and PPS)
-    private var csd0: ByteBuffer? = null // SPS
-    private var csd1: ByteBuffer? = null // PPS
-
-    private val pendingConfigPackets: Queue<VideoPacket> = LinkedList()
-    
-
     private var width: Int = 1920
     private var height: Int = 1080
-    private var isConfigured = false
     private var waitingForKeyframe = true
+    private var lastFailureTime: Long? = null
     private var framesRendered = 0
 
     // FPS tracking – updated once per second inside decode()
@@ -44,113 +39,82 @@ class VideoDecoder {
     private val _fps = MutableStateFlow(0)
     val fps: StateFlow<Int> = _fps
 
-    /**
-     * Configure the decoder with the given dimensions and output surface.
-     */
-    fun configure(width: Int, height: Int, surface: Surface, csd0: ByteBuffer? = null, csd1: ByteBuffer? = null) {
-        this.width = width
-        this.height = height
-        this.surface = surface
-        this.csd0 = csd0
-        this.csd1 = csd1
-
-        try {
-            codec?.release()
-            codec = MediaCodec.createDecoderByType(MIME_TYPE).apply {
-                val format = MediaFormat.createVideoFormat(MIME_TYPE, width, height).apply {
-                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1024 * 1024)
-                    setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-                    csd0?.let { setByteBuffer("csd-0", it) }
-                    csd1?.let { setByteBuffer("csd-1", it) }
-                }
-                configure(format, surface, null, 0)
-                start()
-            }
-            isConfigured = true
-            waitingForKeyframe = (csd0 == null || csd1 == null)
-            Log.i(TAG, "Decoder configured: ${width}x${height}, csd0=${csd0 != null}, csd1=${csd1 != null}")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to configure decoder", e)
-            isConfigured = false
-            waitingForKeyframe = true
+    fun start(width: Int, height: Int, surface: Surface, packets: Channel<VideoPacket>) {
+        decodeJob?.cancel()
+        synchronized(lock) {
+            releaseCodec()
+            this.width = width
+            this.height = height
+            this.surface = surface
+            lastFailureTime = null
         }
-    }
-
-    /**
-     * Start decoding video packets from the given channel.
-     */
-    fun startDecoding(packets: Channel<VideoPacket>) {
-        if (!isConfigured) {
-            Log.w(TAG, "Decoder not configured")
-            return
-        }
-
         decodeJob = scope.launch {
             for (packet in packets) {
-                if (!isActive) break
+                ensureActive()
                 decode(packet)
             }
         }
     }
 
-    /**
-     * Decode a single video packet.
-     */
-    fun decode(packet: VideoPacket) {
-        val currentSurface = surface ?: run {
-            Log.w(TAG, "No surface available to decode to")
-            return
-        }
-
-        if (waitingForKeyframe) {
-            if (!packet.isKeyframe) {
-                Log.d(TAG, "Dropping non-keyframe seq=${packet.sequence} while waiting for keyframe")
-                pendingConfigPackets.add(packet) // Queue non-keyframes until configured
-                return
+    private fun decode(packet: VideoPacket) {
+        synchronized(lock) {
+            val surface = surface ?: return
+            if (waitingForKeyframe) {
+                if (!packet.isKeyframe) return
+                if (codec == null && !createCodec(packet, surface)) return
+                waitingForKeyframe = false
             }
-            Log.i(TAG, "Got keyframe seq=${packet.sequence} (${packet.data.size}B), attempting to extract CSD")
-
-            // Try to extract SPS and PPS from the keyframe
-            val (extractedSps, extractedPps) = extractH264Csd(packet.data)
-
-            if (extractedSps != null && extractedPps != null) {
-                if (csd0 != extractedSps || csd1 != extractedPps) {
-                    Log.i(TAG, "Extracted new SPS/PPS. Reconfiguring decoder.")
-                    // Reconfigure the decoder with the new CSD
-                    // Stop and release existing codec first if it exists
-                    try {
-                        codec?.stop()
-                        codec?.release()
-                        codec = null
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to stop/release old codec during reconfig", e)
-                    }
-                    configure(width, height, currentSurface, extractedSps, extractedPps)
-                } else {
-                    Log.i(TAG, "SPS/PPS are the same. No reconfiguration needed.")
-                    waitingForKeyframe = false
-                }
-
-            } else {
-                Log.w(TAG, "Could not extract SPS/PPS from keyframe seq=${packet.sequence}. Will retry with next keyframe.")
-                pendingConfigPackets.add(packet) // Keep the keyframe in queue if CSD extraction failed
-                return
-            }
-        }
-
-        // If we are configured (or just reconfigured), process pending packets first
-        while (pendingConfigPackets.isNotEmpty()) {
-            val pendingPacket = pendingConfigPackets.poll()
-            if (pendingPacket != null) {
-                Log.d(TAG, "Processing pending packet seq=${pendingPacket.sequence}")
-                queueAndDrain(pendingPacket)
-            }
-        }
-
-        // Process the current packet (if not already processed as part of pending)
-        if (!waitingForKeyframe || packet.isKeyframe) {
             queueAndDrain(packet)
         }
+    }
+
+    private fun createCodec(keyframe: VideoPacket, surface: Surface): Boolean {
+        val sinceFailure = lastFailureTime?.let { System.nanoTime() - it }
+        if (sinceFailure != null && sinceFailure < RETRY_DELAY_NS) return false
+
+        val (sps, pps) = extractH264Csd(keyframe.data)
+        if (sps == null || pps == null) {
+            Log.w(TAG, "No SPS/PPS in keyframe seq=${keyframe.sequence}")
+            return false
+        }
+
+        val format = MediaFormat.createVideoFormat(MIME_TYPE, width, height).apply {
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1024 * 1024)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            }
+            setByteBuffer("csd-0", ByteBuffer.wrap(sps))
+            setByteBuffer("csd-1", ByteBuffer.wrap(pps))
+        }
+
+        return try {
+            val created = MediaCodec.createDecoderByType(MIME_TYPE)
+            codec = created
+            created.configure(format, surface, null, 0)
+            created.start()
+            Log.i(TAG, "Decoder ${created.name} started: ${width}x${height}")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start decoder", e)
+            recover()
+            false
+        }
+    }
+
+    private fun recover() {
+        releaseCodec()
+        lastFailureTime = System.nanoTime()
+        onKeyframeNeeded()
+    }
+
+    private fun releaseCodec() {
+        try {
+            codec?.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "Release failed", e)
+        }
+        codec = null
+        waitingForKeyframe = true
     }
 
     private fun queueAndDrain(packet: VideoPacket) {
@@ -211,35 +175,16 @@ class VideoDecoder {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Decode error at seq=${packet.sequence}", e)
-            waitingForKeyframe = true
+            recover()
         }
     }
 
-    /**
-     * Reset decoder state (request keyframe).
-     */
-    fun reset() {
-        waitingForKeyframe = true
-        try {
-            codec?.flush()
-        } catch (e: Exception) {
-            Log.w(TAG, "Flush failed", e)
-        }
-    }
-
-    /**
-     * Stop decoding and release resources.
-     */
     fun stop() {
         decodeJob?.cancel()
-        try {
-            codec?.stop()
-            codec?.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "Stop failed", e)
+        synchronized(lock) {
+            surface = null
+            releaseCodec()
         }
-        codec = null
-        isConfigured = false
     }
 
     fun close() {
@@ -251,11 +196,10 @@ class VideoDecoder {
 /**
  * Extracts H.264 SPS and PPS NAL units from a byte array containing H.264 byte-stream data.
  * Assumes NAL units are prefixed with start codes (0x00000001 or 0x000001).
- * Returns a Pair<ByteBuffer, ByteBuffer> where first is SPS (CSD-0) and second is PPS (CSD-1).
  */
-fun extractH264Csd(data: ByteArray): Pair<ByteBuffer?, ByteBuffer?> {
-    var sps: ByteBuffer? = null
-    var pps: ByteBuffer? = null
+fun extractH264Csd(data: ByteArray): Pair<ByteArray?, ByteArray?> {
+    var sps: ByteArray? = null
+    var pps: ByteArray? = null
 
     var i = 0
     while (i < data.size - 4) {
@@ -284,7 +228,7 @@ fun extractH264Csd(data: ByteArray): Pair<ByteBuffer?, ByteBuffer?> {
                     }
                 }
 
-                val nalUnit = ByteBuffer.wrap(data, nalStart, nalEnd - nalStart)
+                val nalUnit = START_CODE + data.copyOfRange(nalStart, nalEnd)
 
                 when (nalType) {
                     7 -> sps = nalUnit // SPS

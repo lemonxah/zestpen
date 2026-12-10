@@ -18,11 +18,24 @@ class PreferencesManager(context: Context) {
         get() = prefs.getBoolean("auto_connect", false)
         set(value) = prefs.edit().putBoolean("auto_connect", value).apply()
 
+    var rememberedServerIsManual: Boolean
+        get() = prefs.getBoolean("remembered_is_manual", false)
+        set(value) = prefs.edit().putBoolean("remembered_is_manual", value).apply()
+
+    var lastManualAddress: String
+        get() = prefs.getString("last_manual_address", null) ?: ""
+        set(value) = prefs.edit().putString("last_manual_address", value).apply()
+
+    var fingerDrawing: Boolean
+        get() = prefs.getBoolean("finger_drawing", false)
+        set(value) = prefs.edit().putBoolean("finger_drawing", value).apply()
+
     fun clearRememberedServer() {
         prefs.edit()
             .remove("remembered_host")
             .remove("remembered_port")
             .remove("auto_connect")
+            .remove("remembered_is_manual")
             .apply()
     }
 }

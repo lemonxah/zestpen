@@ -172,7 +172,12 @@ object InputCapture {
                     events.add(TimestampedInputEvent(currentTimestamp, InputEvent.TouchMove(id, x, y)))
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_CANCEL -> {
+                for (i in 0 until event.pointerCount) {
+                    events.add(TimestampedInputEvent(currentTimestamp, InputEvent.TouchUp(event.getPointerId(i))))
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val index = event.actionIndex
                 val id = event.getPointerId(index)
                 events.add(TimestampedInputEvent(currentTimestamp, InputEvent.TouchUp(id)))

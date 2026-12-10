@@ -4,34 +4,49 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.drawingtablet.R
 import com.drawingtablet.network.ConnectionState
+import com.drawingtablet.network.DEFAULT_SERVER_PORT
 import com.drawingtablet.network.DiscoveredServer
+import com.drawingtablet.network.ServerAddress
 
 @Composable
 fun ConnectionScreen(
     connectionState: ConnectionState,
+    errorMessage: String?,
     discoveredServers: List<DiscoveredServer>,
-    onConnect: (String, Int, Boolean) -> Unit,
+    initialAddress: String,
+    onConnect: (address: String, port: Int, remember: Boolean, manual: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isConnecting = connectionState is ConnectionState.Connecting
-    val errorMessage = (connectionState as? ConnectionState.Error)?.message
     var rememberServer by remember { mutableStateOf(false) }
+    var addressText by rememberSaveable { mutableStateOf(initialAddress) }
+    val manualAddress = ServerAddress.parse(addressText)
+
+    fun connectManually() {
+        if (isConnecting) return
+        manualAddress?.let { onConnect(it.host, it.port, rememberServer, true) }
+    }
 
     Box(
         modifier = modifier
@@ -48,6 +63,8 @@ fun ConnectionScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -96,45 +113,82 @@ fun ConnectionScreen(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 
-                LazyColumn(
+                Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(discoveredServers, key = { it.name }) { server ->
+                    for (server in discoveredServers) {
                         ServerCard(
                             server = server,
                             enabled = !isConnecting,
-                            onClick = { onConnect(server.host, server.port, rememberServer) }
+                            onClick = { onConnect(server.host, server.port, rememberServer, false) }
                         )
                     }
                 }
-                
-                Spacer(modifier = Modifier.height(16.dp))
+            }
 
-                // Remember Checkbox
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { rememberServer = !rememberServer },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = addressText,
+                    onValueChange = { addressText = it },
+                    label = { Text("Server address") },
+                    placeholder = { Text("192.168.1.10:$DEFAULT_SERVER_PORT") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Go
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { connectManually() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = Color.White,
+                        focusedLabelColor = Color.LightGray,
+                        unfocusedLabelColor = Color.LightGray,
+                        focusedPlaceholderColor = Color.Gray,
+                        unfocusedPlaceholderColor = Color.Gray,
+                        focusedBorderColor = Color(0xFF5BA88C),
+                        unfocusedBorderColor = Color.Gray
+                    )
+                )
+                Button(
+                    onClick = { connectManually() },
+                    enabled = !isConnecting && manualAddress != null
                 ) {
-                    Checkbox(
-                        checked = rememberServer,
-                        onCheckedChange = { rememberServer = it },
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = Color(0xFF5BA88C),
-                            uncheckedColor = Color.Gray,
-                            checkmarkColor = Color.White
-                        )
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Remember this server (Auto-connect)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.LightGray
-                    )
+                    Text("Connect")
                 }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Remember Checkbox
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { rememberServer = !rememberServer },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Checkbox(
+                    checked = rememberServer,
+                    onCheckedChange = { rememberServer = it },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = Color(0xFF5BA88C),
+                        uncheckedColor = Color.Gray,
+                        checkmarkColor = Color.White
+                    )
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Remember this server (Auto-connect)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.LightGray
+                )
             }
 
             // ── Error Message ──────────────────────────────────────────

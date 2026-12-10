@@ -114,6 +114,7 @@ sealed class ControlPacket {
     object Disconnect : ControlPacket()
     /** Tell the server which UDP port to send video to. */
     data class SetUdpPort(val port: Int) : ControlPacket()
+    data class SetFingerDrawing(val enabled: Boolean) : ControlPacket()
 }
 
 /**
@@ -241,6 +242,10 @@ object ProtocolCodec {
             is ControlPacket.SetUdpPort -> {
                 buffer.putInt(6) // Variant index for SetUdpPort
                 buffer.putShort(packet.port.toShort())
+            }
+            is ControlPacket.SetFingerDrawing -> {
+                buffer.putInt(7)
+                buffer.put(if (packet.enabled) 1 else 0)
             }
             else -> {}
         }

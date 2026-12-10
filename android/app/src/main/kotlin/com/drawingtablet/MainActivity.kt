@@ -13,6 +13,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.drawingtablet.network.ConnectionState
+import com.drawingtablet.network.ServerAddress
 import com.drawingtablet.network.ServiceDiscovery
 import com.drawingtablet.network.NetworkClient
 import com.drawingtablet.ui.ConnectionScreen
@@ -71,12 +72,16 @@ class MainActivity : ComponentActivity() {
         val context = androidx.compose.ui.platform.LocalContext.current
         val prefs = remember { PreferencesManager(context) }
         
+        var lastError by remember { mutableStateOf<String?>(null) }
+        var fingerDrawing by remember { mutableStateOf(prefs.fingerDrawing) }
+
         // Safety: Track rapid disconnects to prevent loops
         var disconnectCount by remember { mutableIntStateOf(0) }
 
         fun connectTo(address: String, port: Int) {
             // Close existing client if any
             currentClient?.close()
+            lastError = null
 
             // Create new client and connect
             val newClient = NetworkClient(address, port)
@@ -96,8 +101,8 @@ class MainActivity : ComponentActivity() {
                 val savedPort = prefs.rememberedServerPort
                 if (savedHost != null) {
                     val found = discoveredServers.find { it.host == savedHost && it.port == savedPort }
-                    if (found != null) {
-                        connectTo(found.host, found.port)
+                    if (found != null || prefs.rememberedServerIsManual) {
+                        connectTo(savedHost, savedPort)
                     }
                 }
             }
@@ -128,7 +133,10 @@ class MainActivity : ComponentActivity() {
                         
                         // Reset client to allow retry (if not disabled)
                         // This enables the "Auto-reconnect" behavior
+                        lastError = (connectionState as? ConnectionState.Error)?.message
+                        val failedClient = currentClient
                         currentClient = null
+                        failedClient?.close()
                     }
                 }
                 else -> {}
@@ -139,11 +147,17 @@ class MainActivity : ComponentActivity() {
             is ConnectionState.Disconnected, is ConnectionState.Connecting, is ConnectionState.Error -> {
                 ConnectionScreen(
                     connectionState = connectionState,
+                    errorMessage = lastError,
                     discoveredServers = discoveredServers,
-                    onConnect = { address, port, remember ->
+                    initialAddress = prefs.lastManualAddress,
+                    onConnect = { address, port, remember, manual ->
+                        if (manual) {
+                            prefs.lastManualAddress = ServerAddress(address, port).toString()
+                        }
                         if (remember) {
                             prefs.rememberedServerHost = address
                             prefs.rememberedServerPort = port
+                            prefs.rememberedServerIsManual = manual
                             prefs.shouldAutoConnect = true
                         } else {
                             // If manual connection without remember, disable auto-connect for future
@@ -160,6 +174,11 @@ class MainActivity : ComponentActivity() {
                         videoPackets = client.videoPackets,
                         width = state.width,
                         height = state.height,
+                        fingerDrawing = fingerDrawing,
+                        onFingerDrawingChange = { enabled ->
+                            fingerDrawing = enabled
+                            prefs.fingerDrawing = enabled
+                        },
                         onDisconnect = {
                             client.disconnect()
                             currentClient = null

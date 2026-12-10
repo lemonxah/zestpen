@@ -143,6 +143,7 @@ pub enum ControlPacket {
     /// Client tells server which UDP port to send video to.
     /// This allows the client to use a different port for receiving video.
     SetUdpPort { port: u16 },
+    SetFingerDrawing { enabled: bool },
 }
 
 /// A framed packet ready for transmission.

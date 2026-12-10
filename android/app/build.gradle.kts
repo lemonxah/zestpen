@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.drawingtablet"
-        minSdk = 33
+        minSdk = 26
         targetSdk = 35
         versionCode = 3
         versionName = "1.0.2"
@@ -80,6 +80,8 @@ dependencies {
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    testImplementation("junit:junit:4.13.2")
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")

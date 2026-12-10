@@ -183,4 +183,14 @@ mod tests {
             _ => panic!("expected connect ack"),
         }
     }
+
+    #[test]
+    fn test_finger_drawing_wire_format_matches_android() {
+        let encoded = encode_control(&ControlPacket::SetFingerDrawing { enabled: true }).unwrap();
+        assert_eq!(encoded, [3, 5, 0, 7, 0, 0, 0, 1]);
+        assert!(matches!(
+            decode_packet(&encoded).unwrap(),
+            DecodedPacket::Control(ControlPacket::SetFingerDrawing { enabled: true })
+        ));
+    }
 }

@@ -21,6 +21,7 @@ private const val TAG = "NetworkClient"
 private const val HEARTBEAT_TIMEOUT_MS = 5000L
 private const val TCP_CONNECT_TIMEOUT_MS = 5000
 private const val TCP_READ_TIMEOUT_MS = 100
+private const val HANDSHAKE_TIMEOUT_MS = 5000
 
 /** Accumulator for a fragmented video frame. */
 private class FragmentBuffer(
@@ -52,7 +53,7 @@ sealed class ConnectionState {
  */
 class NetworkClient(
     private val serverAddress: String,
-    private val serverPort: Int = 9867
+    private val serverPort: Int = DEFAULT_SERVER_PORT
 ) {
     // TCP for input/control
     private var tcpSocket: Socket? = null
@@ -109,7 +110,7 @@ class NetworkClient(
                 
                 // 2. Connect TCP socket
                 tcpSocket = Socket().apply {
-                    soTimeout = TCP_READ_TIMEOUT_MS
+                    soTimeout = HANDSHAKE_TIMEOUT_MS
                     tcpNoDelay = true // Disable Nagle's algorithm for lower latency
                     connect(InetSocketAddress(address, serverPort), TCP_CONNECT_TIMEOUT_MS)
                 }
@@ -124,10 +125,14 @@ class NetworkClient(
                 sendTcp(connectPacket)
 
                 // 4. Wait for ConnectAck
-                val response = receiveTcpPacket()
-                when (val decoded = ProtocolCodec.decode(response)) {
+                var response = ProtocolCodec.decode(receiveTcpPacket())
+                while (response is ControlPacket.Heartbeat) {
+                    response = ProtocolCodec.decode(receiveTcpPacket())
+                }
+                when (val decoded = response) {
                     is ControlPacket.ConnectAck -> {
                         Log.i(TAG, "Connected: ${decoded.width}x${decoded.height}")
+                        tcpSocket?.soTimeout = TCP_READ_TIMEOUT_MS
                         
                         // 5. Tell server our UDP port for video
                         val setPortPacket = ProtocolCodec.encodeControl(
@@ -227,6 +232,18 @@ class NetworkClient(
                 sendTcp(data)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to request keyframe", e)
+            }
+        }
+    }
+
+    fun setFingerDrawing(enabled: Boolean) {
+        if (_connectionState.value !is ConnectionState.Connected) return
+
+        scope.launch {
+            try {
+                sendTcp(ProtocolCodec.encodeControl(ControlPacket.SetFingerDrawing(enabled)))
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to set finger drawing", e)
             }
         }
     }
