@@ -654,7 +654,7 @@ checksum = "0aafbcdb8afc29c1a7ee5fbe53b5d62f4565b35a042a662ca9fecd0b54dae6f4"
 
 [[package]]
 name = "dt-capture"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "ashpd",
  "drm-fourcc",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "dt-encoder"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "dt-capture",
  "gstreamer",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "dt-input"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "dt-protocol",
  "evdev",
@@ -694,30 +694,11 @@ dependencies = [
 
 [[package]]
 name = "dt-protocol"
-version = "0.1.0"
+version = "1.1.0"
 dependencies = [
  "bincode",
  "serde",
  "thiserror 1.0.69",
-]
-
-[[package]]
-name = "dt-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "dt-capture",
- "dt-encoder",
- "dt-input",
- "dt-protocol",
- "eframe",
- "image 0.24.9",
- "serde_json",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -4474,6 +4455,25 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "zestpen-server"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dt-capture",
+ "dt-encoder",
+ "dt-input",
+ "dt-protocol",
+ "eframe",
+ "image 0.24.9",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

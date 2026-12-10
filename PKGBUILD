@@ -1,6 +1,6 @@
 # Maintainer: lemonxah <lemonxah@gmail.com>
-pkgname=drawing-tablet
-pkgver=0.1.0
+pkgname=zestpen
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Stream your desktop to an Android tablet and use it as a drawing tablet"
 arch=('x86_64')
@@ -29,6 +29,9 @@ optdepends=(
     'intel-media-driver: Intel VA-API support'
     'libva-mesa-driver: AMD VA-API support'
 )
+provides=('drawing-tablet')
+conflicts=('drawing-tablet')
+replaces=('drawing-tablet')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
@@ -42,26 +45,27 @@ build() {
     cd "drawing_tablet-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
-    cargo build --release --locked --bin dt-server
+    cargo build --release --locked --bin zestpen-server
 }
 
 check() {
     cd "drawing_tablet-$pkgver"
     export RUSTUP_TOOLCHAIN=stable
-    cargo test --release --locked --bin dt-server
+    cargo test --release --locked --bin zestpen-server
 }
 
 package() {
     cd "drawing_tablet-$pkgver"
     
     # Install binary
-    install -Dm755 "target/release/dt-server" "$pkgdir/usr/bin/drawing-tablet"
+    install -Dm755 "target/release/zestpen-server" "$pkgdir/usr/bin/zestpen-server"
+    ln -s zestpen-server "$pkgdir/usr/bin/drawing-tablet"
     
     # Install desktop file
-    install -Dm644 "pkg/drawing-tablet.desktop" "$pkgdir/usr/share/applications/drawing-tablet.desktop"
+    install -Dm644 "pkg/zestpen.desktop" "$pkgdir/usr/share/applications/zestpen.desktop"
     
     # Install icon
-    install -Dm644 "crates/dt-server/assets/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/drawing-tablet.png"
+    install -Dm644 "crates/zestpen-server/assets/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/zestpen.png"
     
     # Install license
     install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

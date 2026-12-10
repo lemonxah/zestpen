@@ -1,5 +1,5 @@
 {
-  description = "Drawing Tablet - Turn your Android device into a professional graphics tablet for Linux";
+  description = "ZestPen - Turn your Android device into a professional graphics tablet for Linux";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -10,8 +10,8 @@
     let
       # ── Overlay ────────────────────────────────────────────────────────
       # Consumers can apply this overlay to their own nixpkgs instance:
-      #   nixpkgs.overlays = [ drawing-tablet.overlays.default ];
-      #   environment.systemPackages = [ pkgs.drawing-tablet ];
+      #   nixpkgs.overlays = [ zestpen.overlays.default ];
+      #   environment.systemPackages = [ pkgs.zestpen ];
       overlay = final: prev:
         let
           gstPlugins = with final.gst_all_1; [
@@ -29,9 +29,10 @@
             vulkan-loader
           ];
         in {
-          drawing-tablet = final.rustPlatform.buildRustPackage {
-            pname = "drawing-tablet";
-            version = "0.1.0";
+          drawing-tablet = final.zestpen;
+          zestpen = final.rustPlatform.buildRustPackage {
+            pname = "zestpen";
+            version = "1.1.0";
 
             src = final.lib.cleanSource ./.;
 
@@ -68,28 +69,27 @@
             ];
 
             # Only build the server binary
-            cargoBuildFlags = [ "--bin" "dt-server" ];
-            cargoTestFlags  = [ "--bin" "dt-server" ];
+            cargoBuildFlags = [ "--bin" "zestpen-server" ];
+            cargoTestFlags  = [ "--bin" "zestpen-server" ];
 
             # --- install phase ------------------------------------------------
             postInstall = ''
-              # Rename binary to match desktop file expectations
-              mv $out/bin/dt-server $out/bin/drawing-tablet
+              ln -s zestpen-server $out/bin/drawing-tablet
 
               # Desktop file
-              install -Dm644 pkg/drawing-tablet.desktop \
-                $out/share/applications/drawing-tablet.desktop
+              install -Dm644 pkg/zestpen.desktop \
+                $out/share/applications/zestpen.desktop
 
               # Icon
-              install -Dm644 crates/dt-server/assets/icon.png \
-                $out/share/icons/hicolor/256x256/apps/drawing-tablet.png
+              install -Dm644 crates/zestpen-server/assets/icon.png \
+                $out/share/icons/hicolor/256x256/apps/zestpen.png
 
               # License & docs
-              install -Dm644 LICENSE $out/share/licenses/drawing-tablet/LICENSE
-              install -Dm644 README.md $out/share/doc/drawing-tablet/README.md
+              install -Dm644 LICENSE $out/share/licenses/zestpen/LICENSE
+              install -Dm644 README.md $out/share/doc/zestpen/README.md
 
               # Wrap the binary so it can find GStreamer plugins and Wayland/GL libs
-              wrapProgram $out/bin/drawing-tablet \
+              wrapProgram $out/bin/zestpen-server \
                 --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${final.lib.makeSearchPath "lib/gstreamer-1.0" gstPlugins}" \
                 --prefix LD_LIBRARY_PATH : "${final.lib.makeLibraryPath runtimeLibs}"
             '';
@@ -99,7 +99,7 @@
               homepage = "https://github.com/lemonxah/drawing_tablet";
               license = licenses.mit;
               platforms = platforms.linux;
-              mainProgram = "drawing-tablet";
+              mainProgram = "zestpen-server";
             };
           };
         };
@@ -132,12 +132,13 @@
         ];
       in {
         packages = {
-          drawing-tablet = pkgs.drawing-tablet;
-          default = pkgs.drawing-tablet;
+          zestpen = pkgs.zestpen;
+          drawing-tablet = pkgs.zestpen;
+          default = pkgs.zestpen;
         };
 
         devShells.default = pkgs.mkShell {
-          inputsFrom = [ pkgs.drawing-tablet ];
+          inputsFrom = [ pkgs.zestpen ];
 
           packages = with pkgs; [
             just

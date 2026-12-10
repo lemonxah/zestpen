@@ -6,7 +6,7 @@
 
 ## Introduction
 
-Drawing Tablet ("the App") is a utility that turns your Android tablet into a remote drawing tablet for Linux PCs. The App communicates with a companion server application running on your local network to stream your PC screen and relay stylus and touch input.
+ZestPen ("the App", formerly Drawing Tablet) is a utility that turns your Android tablet into a remote drawing tablet for Linux PCs. The App communicates with a companion server application running on your local network to stream your PC screen and relay stylus and touch input.
 
 ## Information Collection
 
@@ -22,7 +22,7 @@ The App does **not** collect, store, or transmit any personal information. Speci
 
 The App requests the following permissions:
 
-- **INTERNET** — Used to communicate with the Drawing Tablet server on your local network
+- **INTERNET** — Used to communicate with the ZestPen server on your local network
 - **ACCESS_NETWORK_STATE** — Used to check network connectivity status
 - **ACCESS_WIFI_STATE** — Used for local network server discovery
 

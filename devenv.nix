@@ -65,7 +65,7 @@ in
   # ── Shell greeting ───────────────────────────────────────────────────
   enterShell = ''
     echo ""
-    echo "  🖊️  Drawing Tablet dev environment"
+    echo "  🖊️  ZestPen dev environment"
     echo "  ──────────────────────────────────"
     echo "  just build          → debug build"
     echo "  just run-release    → run server"

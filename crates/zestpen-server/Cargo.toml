@@ -1,12 +1,12 @@
 [package]
-name = "dt-server"
+name = "zestpen-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Drawing tablet streaming server"
+description = "ZestPen streaming server"
 
 [[bin]]
-name = "dt-server"
+name = "zestpen-server"
 path = "src/main.rs"
 
 [dependencies]

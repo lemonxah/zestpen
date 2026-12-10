@@ -393,7 +393,7 @@ impl eframe::App for DtServerApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.add(icon_image(ui.ctx(), Icon::Pen, 28.0));
-                    ui.label(RichText::new("Drawing Tablet").strong());
+                    ui.label(RichText::new("ZestPen").strong());
                     ui.label(RichText::new("Server").color(MUTED));
                 });
                 ui.add_space(32.0);

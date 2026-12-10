@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DrawingTablet"
+rootProject.name = "ZestPen"
 include(":app")

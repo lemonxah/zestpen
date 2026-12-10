@@ -8,14 +8,14 @@ plugins {
 
 android {
     namespace = "com.drawingtablet"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.drawingtablet"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        targetSdk = 36
+        versionCode = 5
+        versionName = "1.1.0"
 
         vectorDrawables {
             useSupportLibrary = true

@@ -71,15 +71,14 @@ fun ConnectionScreen(
         ) {
             // ── Header ─────────────────────────────────────────────────
             Image(
-                painter = painterResource(id = R.mipmap.ic_launcher),
-                contentDescription = "Drawing Tablet",
+                painter = painterResource(id = R.drawable.zestpen_mark),
+                contentDescription = "ZestPen",
                 modifier = Modifier
                     .size(120.dp)
-                    .clip(RoundedCornerShape(24.dp))
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Drawing Tablet",
+                text = "ZestPen",
                 style = MaterialTheme.typography.headlineLarge,
                 color = Color.White
             )
@@ -94,7 +93,7 @@ fun ConnectionScreen(
                 )
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = "Looking for drawing tablet server...",
+                    text = "Looking for a ZestPen server...",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White
                 )

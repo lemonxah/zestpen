@@ -1,10 +1,12 @@
-# Drawing Tablet
+# ZestPen
+
+*Formerly Drawing Tablet.*
 
 A high-performance, low-latency drawing tablet solution that turns your Android device into a professional graphics tablet for Linux (Wayland).
 
 ## 🚀 Overview
 
-Check out the [Official website](https://lemonxah.github.io/drawing_tablet/)
+Check out the [Official website](https://zestworx.com/zestpen)
 
 This project consists of two parts:
 1.  **Android Client:** A dedicated app that captures stylus input (pressure, tilt, coordinates) and renders a low-latency video stream of your PC screen.
@@ -104,13 +106,13 @@ Add to your `flake.nix` inputs and apply the overlay:
 
 ```nix
 {
-  inputs.drawing-tablet.url = "github:lemonxah/drawing_tablet";
+  inputs.zestpen.url = "github:lemonxah/drawing_tablet";
 
-  outputs = { nixpkgs, drawing-tablet, ... }: {
+  outputs = { nixpkgs, zestpen, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
       modules = [{
-        nixpkgs.overlays = [ drawing-tablet.overlays.default ];
-        environment.systemPackages = [ pkgs.drawing-tablet ];
+        nixpkgs.overlays = [ zestpen.overlays.default ];
+        environment.systemPackages = [ pkgs.zestpen ];
       }];
     };
   };
@@ -121,13 +123,13 @@ Add to your `flake.nix` inputs and apply the overlay:
 
 ```nix
 {
-  inputs.drawing-tablet.url = "github:lemonxah/drawing_tablet";
+  inputs.zestpen.url = "github:lemonxah/drawing_tablet";
 
-  outputs = { nixpkgs, home-manager, drawing-tablet, ... }: {
+  outputs = { nixpkgs, home-manager, zestpen, ... }: {
     homeConfigurations.myuser = home-manager.lib.homeManagerConfiguration {
       modules = [{
-        nixpkgs.overlays = [ drawing-tablet.overlays.default ];
-        home.packages = [ pkgs.drawing-tablet ];
+        nixpkgs.overlays = [ zestpen.overlays.default ];
+        home.packages = [ pkgs.zestpen ];
       }];
     };
   };
@@ -147,7 +149,7 @@ devenv shell
 
 ### Android Client
 *   **Android Studio** (Koala or newer recommended).
-*   **Android SDK Platform 35**. The app runs on Android 8 (API 26) and newer.
+*   **Android SDK Platform 36**. The app runs on Android 8 (API 26) and newer.
 *   **NDK** (Side-by-side).
 
 ---
@@ -217,7 +219,7 @@ The APK does not send its video viewport geometry, so a client-side letterboxing
 coordinate mismatch cannot be corrected reliably on the server alone.
 
 ### 2. Start the Client
-1.  Open the **Drawing Tablet** app on Android.
+1.  Open the **ZestPen** app on Android.
 2.  The app will automatically scan for the server on your local network.
 3.  When your computer appears in the list, **tap it to connect**.
     *   If it does not appear, type the address shown in the server window (for example `192.168.1.10:9999`).

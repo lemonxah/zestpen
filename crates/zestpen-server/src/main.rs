@@ -88,14 +88,14 @@ fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("dt_server=info".parse()?)
+                .add_directive("zestpen_server=info".parse()?)
                 .add_directive("dt_capture=info".parse()?)
                 .add_directive("dt_encoder=info".parse()?)
                 .add_directive("dt_input=info".parse()?),
         )
         .init();
 
-    info!("Drawing Tablet Server v{}", env!("CARGO_PKG_VERSION"));
+    info!("ZestPen Server v{}", env!("CARGO_PKG_VERSION"));
 
     let stats = Arc::new(Mutex::new(ServerStats::default()));
     {
@@ -109,6 +109,7 @@ fn main() -> Result<()> {
     let mut native_options = eframe::NativeOptions::default();
     native_options.viewport.inner_size = Some(eframe::egui::vec2(1280.0, 800.0));
 
+    native_options.viewport.app_id = Some("zestpen".into());
     native_options.viewport.min_inner_size = Some(eframe::egui::vec2(1040.0, 740.0));
 
     // Load icon
@@ -125,7 +126,7 @@ fn main() -> Result<()> {
     }
 
     eframe::run_native(
-        "Drawing Tablet Server",
+        "ZestPen Server",
         native_options,
         Box::new(|_cc| Ok(Box::new(app))),
     )
@@ -218,7 +219,7 @@ pub async fn run_server_async(
     let tcp_server = TcpServer::bind(tcp_bind_addr).await?;
 
     // Advertise via mDNS so clients can discover us without a manual IP
-    let service_name = format!("Drawing Tablet ({})", get_hostname());
+    let service_name = format!("ZestPen ({})", get_hostname());
     let _avahi = match AvahiService::start(&service_name, config.port).await {
         Ok(svc) => {
             info!("Advertising as '{}' via mDNS", service_name);

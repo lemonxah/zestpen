@@ -104,10 +104,10 @@ impl ServerConfig {
 }
 
 fn print_help() {
-    println!("Drawing Tablet Server");
+    println!("ZestPen Server");
     println!();
     println!("USAGE:");
-    println!("    dt-server [OPTIONS]");
+    println!("    zestpen-server [OPTIONS]");
     println!();
     println!("OPTIONS:");
     println!("    -p, --port <PORT>              UDP port to listen on [default: 9999]");

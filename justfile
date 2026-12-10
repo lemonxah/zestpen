@@ -1,4 +1,4 @@
-# Drawing Tablet Project Commands
+# ZestPen Project Commands
 
 # Default recipe - show available commands
 default:
@@ -20,15 +20,15 @@ test:
 
 # Run the server (debug)
 run:
-    cargo run --bin dt-server
+    cargo run --bin zestpen-server
 
 # Run the server (release)
 run-release:
-    cargo run --release --bin dt-server
+    cargo run --release --bin zestpen-server
 
 # Run the server with custom options
 run-with port="9999" fps="60" bitrate="8000":
-    cargo run --bin dt-server -- --port {{port}} --fps {{fps}} --bitrate {{bitrate}}
+    cargo run --bin zestpen-server -- --port {{port}} --fps {{fps}} --bitrate {{bitrate}}
 
 # Check code without building
 check:
@@ -90,11 +90,11 @@ watch:
 
 # Run server with debug logging
 run-debug:
-    RUST_LOG=debug cargo run --bin dt-server
+    RUST_LOG=debug cargo run --bin zestpen-server
 
 # Run server with trace logging
 run-trace:
-    RUST_LOG=trace cargo run --bin dt-server
+    RUST_LOG=trace cargo run --bin zestpen-server
 
 # === Testing ===
 
