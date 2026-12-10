@@ -123,6 +123,20 @@ clean-all: clean android-clean
 # Full release build
 release-build: build-release android-build-release
 
+[doc('Build and install the server on this computer (asks for sudo)')]
+install:
+    cargo build --release --locked --bin zestpen-server
+    sudo install -Dm755 target/release/zestpen-server /usr/local/bin/zestpen-server
+    sudo install -Dm644 pkg/zestpen.desktop /usr/local/share/applications/zestpen.desktop
+    sudo install -Dm644 crates/zestpen-server/assets/icon.png /usr/local/share/icons/hicolor/256x256/apps/zestpen.png
+    sudo install -Dm644 pkg/60-zestpen.rules /etc/udev/rules.d/60-zestpen.rules
+    -sudo modprobe uinput
+    -sudo udevadm control --reload
+    -sudo udevadm trigger --action=change --sysname-match=uinput
+    -sudo gtk-update-icon-cache -qtf /usr/local/share/icons/hicolor
+    -kbuildsycoca6 --noincremental >/dev/null 2>&1
+    @echo "Installed. Start it with zestpen-server or from your app menu."
+
 # === Releases ===
 
 [doc('Show the current version')]

@@ -30,7 +30,7 @@ The result is a Cintiq-like experience on your Android tablet, entirely over WiF
 
 ## 📥 Install
 
-Install the **ZestPen** app from [Google Play](https://play.google.com/store/apps/details?id=com.drawingtablet) on the tablet, and the server on your computer. Start the server with `zestpen-server` or from your app menu.
+Install the **ZestPen** app on the tablet from [Google Play](https://play.google.com/store/apps/details?id=com.drawingtablet) or with the `.apk` from the [latest release](https://github.com/lemonxah/zestpen/releases/latest), and the server on your computer. Start the server with `zestpen-server` or from your app menu.
 
 **Arch Linux:**
 ```bash
