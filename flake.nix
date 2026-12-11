@@ -32,7 +32,7 @@
           drawing-tablet = final.zestpen;
           zestpen = final.rustPlatform.buildRustPackage {
             pname = "zestpen";
-            version = "1.1.0";
+            version = "1.1.1";
 
             src = final.lib.cleanSource ./.;
 

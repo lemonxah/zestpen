@@ -654,7 +654,7 @@ checksum = "0aafbcdb8afc29c1a7ee5fbe53b5d62f4565b35a042a662ca9fecd0b54dae6f4"
 
 [[package]]
 name = "dt-capture"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "ashpd",
  "drm-fourcc",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "dt-encoder"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "dt-capture",
  "gstreamer",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "dt-input"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "dt-protocol",
  "evdev",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "dt-protocol"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "bincode",
  "serde",
@@ -4459,7 +4459,7 @@ dependencies = [
 
 [[package]]
 name = "zestpen-server"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "chrono",
