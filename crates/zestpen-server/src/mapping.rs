@@ -1,9 +1,27 @@
-//! Bind this server's virtual input devices to the captured KDE output.
 use anyhow::{bail, Context, Result};
 use dt_capture::MonitorInfo;
 use dt_input::VirtualTablet;
 use serde_json::Value;
-use std::{path::Path, time::Duration};
+use std::{path::Path, path::PathBuf, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    net::UnixStream,
+    task::JoinHandle,
+};
+use tracing::{info, warn};
+
+pub struct Mapping {
+    pub output: String,
+    watcher: Option<JoinHandle<()>>,
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        if let Some(watcher) = &self.watcher {
+            watcher.abort();
+        }
+    }
+}
 
 async fn command(program: &str, args: &[&str]) -> Result<Vec<u8>> {
     let output = tokio::time::timeout(
@@ -86,17 +104,176 @@ fn event_node(path: &Path) -> Option<String> {
         .find(|name| name.starts_with("event"))
 }
 
+fn desktop_is(desktops: &str, name: &str) -> bool {
+    desktops.split(':').any(|s| s.eq_ignore_ascii_case(name))
+}
+
+fn select_hyprland_output(
+    monitors: &[Value],
+    monitor: &MonitorInfo,
+    override_name: Option<&str>,
+) -> Result<String> {
+    let names: Vec<_> = monitors
+        .iter()
+        .filter(|m| m["disabled"] != true)
+        .filter_map(|m| m["name"].as_str())
+        .collect();
+    let wanted = override_name.or(monitor.mapping_id.as_deref());
+    match (wanted, names.as_slice()) {
+        (Some(name), _) if names.contains(&name) => Ok(name.to_owned()),
+        (None, [only]) => Ok((*only).to_owned()),
+        _ => {
+            bail!("Cannot identify the selected display; enter its connector name in Input monitor")
+        }
+    }
+}
+
+fn hyprland_name(name: &str) -> String {
+    name.to_lowercase().replace(' ', "-")
+}
+
+fn matching_devices(devices: &Value, kind: &str, base: &str) -> Vec<String> {
+    devices[kind]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["name"].as_str())
+        .filter(|name| {
+            name.strip_prefix(base).is_some_and(|rest| {
+                rest.is_empty()
+                    || rest
+                        .strip_prefix('-')
+                        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            })
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+async fn hyprctl(args: &[&str]) -> Result<()> {
+    let reply = command("hyprctl", args).await?;
+    let reply = String::from_utf8_lossy(&reply);
+    let reply = reply.trim();
+    if reply != "ok" {
+        bail!("hyprctl: {reply}");
+    }
+    Ok(())
+}
+
+async fn bind_hyprland_device(device: &str, output: &str) -> Result<()> {
+    let lua = format!(
+        "hl.device({{ name = {}, output = {} }})",
+        Value::from(device),
+        Value::from(output)
+    );
+    let Err(error) = hyprctl(&["eval", &lua]).await else {
+        return Ok(());
+    };
+    hyprctl(&["keyword", &format!("device[{device}]:output"), output])
+        .await
+        .map_err(|_| error)
+}
+
+async fn bind_hyprland_devices(devices: &[String], output: &str) -> Result<()> {
+    for device in devices {
+        bind_hyprland_device(device, output).await?;
+    }
+    Ok(())
+}
+
+fn hyprland_event_socket() -> Result<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
+    let instance = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")
+        .context("HYPRLAND_INSTANCE_SIGNATURE is not set")?;
+    Ok(PathBuf::from(runtime)
+        .join("hypr")
+        .join(instance)
+        .join(".socket2.sock"))
+}
+
+async fn keep_hyprland_mapping(
+    events: UnixStream,
+    devices: Vec<String>,
+    output: String,
+) -> Result<()> {
+    let mut lines = BufReader::new(events).split(b'\n');
+    while let Some(line) = lines.next_segment().await? {
+        if line.starts_with(b"configreloaded>>") {
+            match bind_hyprland_devices(&devices, &output).await {
+                Ok(()) => info!("Restored display mapping to {output} after config reload"),
+                Err(e) => warn!("Could not restore display mapping: {e}"),
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn map_hyprland(
+    monitor: &MonitorInfo,
+    tablet_name: &str,
+    override_name: Option<&str>,
+) -> Result<Mapping> {
+    let monitors: Value = serde_json::from_slice(&command("hyprctl", &["-j", "monitors"]).await?)?;
+    let output = select_hyprland_output(
+        monitors.as_array().context("Missing monitors")?,
+        monitor,
+        override_name,
+    )?;
+    let expected = [
+        ("pen", "tablets", hyprland_name(tablet_name)),
+        ("touch", "touch", hyprland_name(dt_input::TOUCH_DEVICE_NAME)),
+    ];
+    let mut names = Vec::new();
+    for (label, kind, base) in &expected {
+        let mut found = Vec::new();
+        for _ in 0..30 {
+            let devices: Value =
+                serde_json::from_slice(&command("hyprctl", &["-j", "devices"]).await?)?;
+            found = matching_devices(&devices, kind, base);
+            if !found.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if found.is_empty() {
+            bail!("Could not map {label}: Device not registered");
+        }
+        names.extend(found);
+    }
+    let events = match hyprland_event_socket() {
+        Ok(path) => UnixStream::connect(path).await.map_err(Into::into),
+        Err(e) => Err(e),
+    };
+    bind_hyprland_devices(&names, &output).await?;
+    let watcher = match events {
+        Ok(events) => {
+            let output = output.clone();
+            Some(tokio::spawn(async move {
+                if let Err(e) = keep_hyprland_mapping(events, names, output).await {
+                    warn!("Stopped watching for Hyprland config reloads: {e}");
+                }
+            }))
+        }
+        Err(e) => {
+            warn!("Display mapping will be lost if Hyprland reloads its config: {e}");
+            None
+        }
+    };
+    Ok(Mapping { output, watcher })
+}
+
 pub async fn map_tablet(
     monitor: &MonitorInfo,
     tablet: &mut VirtualTablet,
+    tablet_name: &str,
     override_name: Option<&str>,
-) -> Result<String> {
-    if !std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .split(':')
-        .any(|s| s.eq_ignore_ascii_case("kde"))
-    {
-        bail!("Automatic mapping is currently supported on KDE; map Drawing Tablet Pen and Drawing Tablet Touch in desktop settings");
+) -> Result<Mapping> {
+    let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    if desktop_is(&desktops, "hyprland") {
+        return map_hyprland(monitor, tablet_name, override_name).await;
+    }
+    if !desktop_is(&desktops, "kde") {
+        bail!("Automatic mapping is currently supported on KDE and Hyprland; map Drawing Tablet Pen and Drawing Tablet Touch in desktop settings");
     }
     let bytes = command("kscreen-doctor", &["-j"])
         .await
@@ -142,7 +319,10 @@ pub async fn map_tablet(
             );
         }
     }
-    Ok(output)
+    Ok(Mapping {
+        output,
+        watcher: None,
+    })
 }
 
 #[cfg(test)]
@@ -194,5 +374,46 @@ mod tests {
         let mut disabled = outputs();
         disabled[1]["enabled"] = json!(false);
         assert!(select_output(&disabled, &monitor(None, None), Some("DP-2")).is_err());
+    }
+    #[test]
+    fn hyprland_uses_connector_and_ignores_bogus_origin() {
+        let monitors = vec![
+            json!({"name":"DP-1","x":4480,"y":0,"disabled":false}),
+            json!({"name":"DP-2","x":0,"y":0,"disabled":false}),
+            json!({"name":"DP-3","x":1920,"y":0,"disabled":true}),
+        ];
+        let select = |mapping_id, name| {
+            select_hyprland_output(&monitors, &monitor(Some((0, 0)), mapping_id), name)
+        };
+        assert_eq!(select(Some("DP-1"), None).unwrap(), "DP-1");
+        assert_eq!(select(Some("DP-1"), Some("DP-2")).unwrap(), "DP-2");
+        assert!(select(None, None).is_err());
+        assert!(select(Some("DP-3"), None).is_err());
+        assert!(select(Some("DP-1"), Some("DP-9")).is_err());
+        assert_eq!(
+            select_hyprland_output(&monitors[..1], &monitor(Some((0, 0)), None), None).unwrap(),
+            "DP-1"
+        );
+    }
+    #[test]
+    fn hyprland_devices_match_by_name_and_duplicate_suffix() {
+        let devices = json!({"tablets":[
+            {"name":"drawing-tablet-pen"},
+            {"name":"drawing-tablet-pen-1"},
+            {"name":"drawing-tablet-pencil"},
+            {"name":"drawing-tablet-pen-pad"},
+            {"type":"tabletTool"}
+        ]});
+        assert_eq!(
+            matching_devices(&devices, "tablets", &hyprland_name("Drawing Tablet Pen")),
+            ["drawing-tablet-pen", "drawing-tablet-pen-1"]
+        );
+        assert!(matching_devices(&devices, "touch", "drawing-tablet-touch").is_empty());
+    }
+    #[test]
+    fn desktop_list_is_matched_by_entry() {
+        assert!(desktop_is("Hyprland", "hyprland"));
+        assert!(desktop_is("ubuntu:KDE", "kde"));
+        assert!(!desktop_is("GNOME", "kde"));
     }
 }

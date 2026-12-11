@@ -25,12 +25,31 @@ jobs:
         with:
           ref: ${{ env.TAG || github.ref }}
 
+      - name: Reuse the released APK if the app has not changed
+        id: reuse
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
+          mkdir -p dist
+          if [ "v$version" != "$TAG" ] &&
+            git fetch --depth=1 origin "refs/tags/v$version" &&
+            git diff --quiet FETCH_HEAD HEAD -- android ':!android/gradle/gradle-daemon-jvm.properties' &&
+            gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern "zestpen-$version.apk" --dir dist
+          then
+            echo "Reusing the $version APK"
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-java@v6
+        if: steps.reuse.outputs.reused != 'true'
         with:
           distribution: temurin
           java-version: 17
 
       - name: Restore the signing key
+        if: steps.reuse.outputs.reused != 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -42,6 +61,7 @@ jobs:
           base64 -d <<<"$KEYSTORE_BASE64" > android/drawing_tablet.keystore
 
       - name: Build APK
+        if: steps.reuse.outputs.reused != 'true'
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -51,13 +71,17 @@ jobs:
         if: always()
         run: rm -f android/drawing_tablet.keystore
 
+      - name: Collect the APK
+        if: steps.reuse.outputs.reused != 'true'
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/zestpen-$version.apk"
+
       - name: Check the signature
         run: |
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
-          "$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
-          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
-          mkdir dist
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/zestpen-$version.apk"
+          "$apksigner" verify --print-certs dist/*.apk
 
       - uses: actions/upload-artifact@v7
         with:

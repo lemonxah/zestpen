@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::{debug, info};
 
+pub const TOUCH_DEVICE_NAME: &str = "Drawing Tablet Touch";
+
 /// Configuration for the virtual tablet device identity.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabletDescriptor {
@@ -197,7 +199,7 @@ impl VirtualTablet {
 
         let touch_device = VirtualDeviceBuilder::new()
             .map_err(TabletError::DeviceCreation)?
-            .name("Drawing Tablet Touch")
+            .name(TOUCH_DEVICE_NAME)
             .input_id(touch_id)
             .with_keys(&touch_keys)
             .map_err(TabletError::DeviceCreation)?

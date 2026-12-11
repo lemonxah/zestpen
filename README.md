@@ -228,15 +228,17 @@ just run-release
 *   On first run, a "Screen Share" dialog will appear (handled by XDG Portal). Select the screen you want to mirror.
 *   The server listens on **TCP/UDP Port 9999** (TCP for input, UDP for video).
 
-### Monitor mapping (KDE Wayland)
+### Monitor mapping (KDE Wayland and Hyprland)
 
 The server automatically maps its own virtual pen and touch devices to the monitor
 selected in the screen-sharing dialog. You can leave the physical mouse on another
-monitor. This requires `kscreen-doctor` and `busctl`, normally included with Plasma
-and systemd. The server log reports whether mapping succeeded.
+monitor. KDE requires `kscreen-doctor` and `busctl`, normally included with Plasma
+and systemd. Hyprland requires `hyprctl`, and the mapping is restored automatically
+when Hyprland reloads its config. The server log reports whether mapping succeeded.
 
 If the portal does not identify the monitor, enter its connector name in **Input
-monitor** before starting (for example `DP-3`; list names with `kscreen-doctor -o`).
+monitor** before starting (for example `DP-3`; list names with `kscreen-doctor -o`
+or `hyprctl monitors`).
 Select that same monitor in the sharing dialog. Other desktops require mapping
 **Drawing Tablet Pen** and **Drawing Tablet Touch** through desktop settings.
 Keyboard focus still follows the desktop's normal window activation rules.

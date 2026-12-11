@@ -107,6 +107,7 @@ fn main() -> Result<()> {
     let app = DtServerApp::new(stats, running_flag, ServerConfig::from_args());
 
     let mut native_options = eframe::NativeOptions::default();
+    native_options.vsync = false;
     native_options.viewport.inner_size = Some(eframe::egui::vec2(1280.0, 800.0));
 
     native_options.viewport.app_id = Some("zestpen".into());
@@ -183,11 +184,17 @@ pub async fn run_server_async(
     info!("Creating virtual tablet device...");
     let mut tablet = VirtualTablet::new(monitor.width, monitor.height, &config.tablet)?;
     info!("Virtual tablet created");
-    let mapping_message =
-        match mapping::map_tablet(&monitor, &mut tablet, config.output_name.as_deref()).await {
-            Ok(name) => format!("Pen and touch mapped to {name}"),
-            Err(e) => format!("Display mapping needs attention: {e}. See mapping help."),
-        };
+    let mapping = mapping::map_tablet(
+        &monitor,
+        &mut tablet,
+        &config.tablet.name,
+        config.output_name.as_deref(),
+    )
+    .await;
+    let mapping_message = match &mapping {
+        Ok(mapping) => format!("Pen and touch mapped to {}", mapping.output),
+        Err(e) => format!("Display mapping needs attention: {e}. See mapping help."),
+    };
     {
         let mut guard = stats.lock().unwrap();
         guard.log(mapping_message.clone());

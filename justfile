@@ -60,12 +60,27 @@ android-build-release-bundle:
     cd android && ./gradlew bundleRelease
 
 # Install Android app via ADB (debug)
-android-install:
-    cd android && ./gradlew installDebug
+android-install: android-build android-adb-install
 
 # Install APK directly via ADB
 android-adb-install:
-    adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+    #!/usr/bin/env bash
+    set -euo pipefail
+    installed=0
+    for serial in $(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }'); do
+        features=$(adb -s "$serial" shell pm list features </dev/null)
+        if [[ $features == *oculus.hardware.* || $features == *android.hardware.vr.headtracking* ]]; then
+            echo "Skipping VR headset $serial"
+            continue
+        fi
+        echo "Installing on $serial"
+        adb -s "$serial" install -r android/app/build/outputs/apk/debug/app-debug.apk
+        installed=$((installed + 1))
+    done
+    if [[ $installed -eq 0 ]]; then
+        echo "No tablet or phone connected." >&2
+        exit 1
+    fi
 
 # Uninstall Android app
 android-uninstall:
@@ -150,7 +165,14 @@ bump new_version:
     sed -i 's/^pkgver=.*/pkgver={{new_version}}/' PKGBUILD
     sed -i 's/^\( *version = "\)[^"]*";/\1{{new_version}}";/' flake.nix
     sed -i 's/^Version:.*/Version:        {{new_version}}/' pkg/rpm/zestpen.spec
-    grep -q 'versionName = "{{new_version}}"' android/app/build.gradle.kts || perl -pi -e 's/(versionCode = )(\d+)/$1 . ($2 + 1)/e; s/versionName = "[^"]*"/versionName = "{{new_version}}"/' android/app/build.gradle.kts
+    @app=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts); \
+    if [ "$app" = "{{new_version}}" ]; then \
+        echo "Android app is already at {{new_version}}"; \
+    elif git diff --quiet "v$app" -- android ':!android/gradle/gradle-daemon-jvm.properties' 2>/dev/null; then \
+        echo "Android app has not changed since $app; the release will reuse that APK"; \
+    else \
+        perl -pi -e 's/(versionCode = )(\d+)/$1 . ($2 + 1)/e; s/versionName = "[^"]*"/versionName = "{{new_version}}"/' android/app/build.gradle.kts; \
+    fi
     @echo "Bumped to {{new_version}}"
 
 [doc('Test, bump, commit, tag, push, then publish to GitHub, the PPA and the AUR. Optional message: just release 1.2.0 "fix pressure"')]

@@ -12,4 +12,4 @@ mod tablet;
 pub use events::*;
 pub use gesture::*;
 pub use retimer::EventRetimer;
-pub use tablet::{TabletDescriptor, VirtualTablet};
+pub use tablet::{TabletDescriptor, VirtualTablet, TOUCH_DEVICE_NAME};
