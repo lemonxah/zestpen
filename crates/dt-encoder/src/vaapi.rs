@@ -92,98 +92,92 @@ impl VideoEncoder {
 
         gst::init().map_err(|e| EncoderError::GstInit(e.to_string()))?;
 
-        // Build the pipeline
-        // Try NVENC first, then VA-API, then fall back to x264
-        // Note: We skip CPU-based videoconvert for NVENC and upload BGRA directly to GPU
-        let nvenc_str = format!(
+        let src = format!(
             "appsrc name=src format=time is-live=true do-timestamp=true \
-             caps=video/x-raw,format=BGRA,width={width},height={height},framerate={fps}/1 ! \
-             cudaupload ! \
-             nvh264enc bitrate={bitrate} gop-size={keyframe} rc-mode=cbr preset=p4 \
-             zerolatency=true tune=low-latency \
-             aud=true repeat-sequence-header=true ! \
-             video/x-h264,stream-format=byte-stream,alignment=au ! \
-             appsink name=sink emit-signals=true sync=false",
-            width = config.width,
-            height = config.height,
-            fps = config.fps,
-            bitrate = config.bitrate,
-            keyframe = config.keyframe_interval,
+             caps=video/x-raw,format=BGRA,width={},height={},framerate={}/1",
+            config.width, config.height, config.fps
         );
+        let sink = "video/x-h264,stream-format=byte-stream,alignment=au ! \
+                    appsink name=sink emit-signals=true sync=false";
+        let bitrate = config.bitrate;
+        let keyframe = config.keyframe_interval;
 
-        let pipeline = match gst::parse::launch(&nvenc_str) {
-            Ok(p) => {
-                info!("Using NVENC encoder (Direct BGRA upload)");
-                p
-            }
-            Err(_) => {
-                warn!("NVENC encoder not available, trying VA-API");
-                // Use vaapipostproc to handle both DMABUF and System memory (upload)
-                let vaapi_str = format!(
-                    "appsrc name=src format=time is-live=true do-timestamp=true \
-                     caps=video/x-raw,format=BGRA,width={width},height={height},framerate={fps}/1 ! \
-                     vaapipostproc ! \
-                     video/x-raw,format=NV12 ! \
-                     vaapih264enc rate-control=cbr bitrate={bitrate} keyframe-period={keyframe} \
-                     tune=low-latency refs=1 num-slices=1 ! \
-                     video/x-h264,stream-format=byte-stream,alignment=au ! \
-                     appsink name=sink emit-signals=true sync=false",
-                    width = config.width,
-                    height = config.height,
-                    fps = config.fps,
-                    bitrate = config.bitrate,
-                    keyframe = config.keyframe_interval,
-                );
-
-                match gst::parse::launch(&vaapi_str) {
-                    Ok(p) => {
-                        info!("Using VA-API encoder");
-                        p
-                    }
-                    Err(_) => {
-                        warn!("VA-API not available, falling back to x264");
-                        let x264_str = format!(
-                            "appsrc name=src format=time is-live=true do-timestamp=true \
-                             caps=video/x-raw,format=BGRA,width={width},height={height},framerate={fps}/1 ! \
-                             videoconvert ! \
-                             x264enc tune=zerolatency speed-preset=superfast bitrate={bitrate} \
-                             key-int-max={keyframe} b-adapt=0 cabac=true aud=true ! \
-                             video/x-h264,stream-format=byte-stream,alignment=au ! \
-                             appsink name=sink emit-signals=true sync=false",
-                            width = config.width,
-                            height = config.height,
-                            fps = config.fps,
-                            bitrate = config.bitrate,
-                            keyframe = config.keyframe_interval,
-                        );
-                        let openh264_str = format!(
-                            "appsrc name=src format=time is-live=true do-timestamp=true \
-                             caps=video/x-raw,format=BGRA,width={width},height={height},framerate={fps}/1 ! \
-                             videoconvert ! \
-                             openh264enc usage-type=screen complexity=low rate-control=bitrate \
-                             bitrate={bitrate} gop-size={keyframe} ! \
-                             video/x-h264,stream-format=byte-stream,alignment=au ! \
-                             appsink name=sink emit-signals=true sync=false",
-                            width = config.width,
-                            height = config.height,
-                            fps = config.fps,
-                            bitrate = config.bitrate * 1000,
-                            keyframe = config.keyframe_interval,
-                        );
-                        gst::parse::launch(&x264_str)
-                            .or_else(|e| {
-                                warn!("x264 not available ({e}), falling back to OpenH264");
-                                gst::parse::launch(&openh264_str)
-                            })
-                            .map_err(|e| EncoderError::PipelineCreation(e.to_string()))?
-                    }
-                }
-            }
+        let va = |enc: &str| {
+            format!(
+                "{src} ! vapostproc ! video/x-raw(memory:VAMemory),format=NV12 ! \
+                 {enc} rate-control=cbr bitrate={bitrate} key-int-max={keyframe} \
+                 b-frames=0 ref-frames=1 num-slices=1 target-usage=7 aud=true ! {sink}"
+            )
         };
 
-        let pipeline = pipeline
-            .dynamic_cast::<gst::Pipeline>()
-            .map_err(|_| EncoderError::PipelineCreation("not a pipeline".to_string()))?;
+        let candidates: Vec<(&str, String)> = vec![
+            (
+                "NVENC",
+                format!(
+                    "{src} ! cudaupload ! \
+                     nvh264enc bitrate={bitrate} gop-size={keyframe} rc-mode=cbr preset=p4 \
+                     zerolatency=true tune=low-latency \
+                     aud=true repeat-sequence-header=true ! {sink}"
+                ),
+            ),
+            ("VA (vah264enc)", va("vah264enc")),
+            ("VA low-power (vah264lpenc)", va("vah264lpenc")),
+            (
+                "legacy VA-API (vaapih264enc)",
+                format!(
+                    "{src} ! vaapipostproc ! video/x-raw,format=NV12 ! \
+                     vaapih264enc rate-control=cbr bitrate={bitrate} keyframe-period={keyframe} \
+                     tune=low-latency refs=1 num-slices=1 ! {sink}"
+                ),
+            ),
+            (
+                "x264",
+                format!(
+                    "{src} ! videoconvert ! video/x-raw,format=I420 ! \
+                     x264enc tune=zerolatency speed-preset=superfast bitrate={bitrate} \
+                     key-int-max={keyframe} b-adapt=0 cabac=true aud=true ! {sink}"
+                ),
+            ),
+            (
+                "OpenH264",
+                format!(
+                    "{src} ! videoconvert ! video/x-raw,format=I420 ! \
+                     openh264enc usage-type=screen complexity=low rate-control=bitrate \
+                     bitrate={} gop-size={keyframe} ! {sink}",
+                    bitrate * 1000
+                ),
+            ),
+        ];
+
+        let mut selected = None;
+        for (name, desc) in &candidates {
+            let pipeline = match gst::parse::launch(desc) {
+                Ok(p) => p,
+                Err(e) => {
+                    warn!("{name} encoder not available: {e}");
+                    continue;
+                }
+            };
+            let pipeline = match pipeline.dynamic_cast::<gst::Pipeline>() {
+                Ok(p) => p,
+                Err(_) => {
+                    warn!("{name} encoder: parsed element is not a pipeline");
+                    continue;
+                }
+            };
+            if let Err(e) = pipeline.set_state(gst::State::Playing) {
+                warn!("{name} encoder failed to start: {e}");
+                let _ = pipeline.set_state(gst::State::Null);
+                continue;
+            }
+            info!("Using {name} encoder");
+            selected = Some(pipeline);
+            break;
+        }
+
+        let pipeline = selected.ok_or_else(|| {
+            EncoderError::PipelineCreation("no usable H.264 encoder found".to_string())
+        })?;
 
         let appsrc = pipeline
             .by_name("src")
@@ -196,11 +190,6 @@ impl VideoEncoder {
             .ok_or_else(|| EncoderError::ElementNotFound("appsink".to_string()))?
             .dynamic_cast::<gst_app::AppSink>()
             .map_err(|_| EncoderError::ElementNotFound("appsink cast failed".to_string()))?;
-
-        // Start the pipeline
-        pipeline
-            .set_state(gst::State::Playing)
-            .map_err(|_| EncoderError::StateChange)?;
 
         info!("Video encoder pipeline started");
 
