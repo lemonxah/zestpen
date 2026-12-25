@@ -5,9 +5,12 @@ use drm_fourcc::{DrmFourcc, DrmModifier};
 use pipewire::context::Context;
 use pipewire::main_loop::MainLoop;
 use pipewire::properties::properties;
-use pipewire::spa::param::video::VideoFormat;
+use pipewire::spa::param::format::{MediaSubtype, MediaType};
+use pipewire::spa::param::format_utils::parse_format;
+use pipewire::spa::param::video::{VideoFormat, VideoInfoRaw};
+use pipewire::spa::param::ParamType;
 use pipewire::spa::pod::serialize::GenError;
-use pipewire::spa::pod::{ChoiceValue, Object, Property, PropertyFlags, Value};
+use pipewire::spa::pod::{ChoiceValue, Object, Pod, Property, PropertyFlags, Value};
 use pipewire::spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Direction};
 use pipewire::spa::{self};
 use pipewire::stream::{Stream, StreamFlags};
@@ -17,7 +20,10 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 use thiserror::Error;
-use tracing::{error, info};
+use tokio::sync::watch;
+use tracing::{error, info, warn};
+
+const FORMAT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Errors that can occur during screen capture.
 #[derive(Debug, Error)]
@@ -33,6 +39,9 @@ pub enum CaptureError {
 
     #[error("no frame data available")]
     NoFrameData,
+
+    #[error("the desktop did not provide a usable video format")]
+    NoFormat,
 }
 
 /// Pixel format of captured frames.
@@ -101,6 +110,7 @@ pub struct ScreenCapture {
     stop_flag: Arc<AtomicBool>,
     pause_flag: Arc<AtomicBool>,
     frame_rx: Option<mpsc::Receiver<Frame>>,
+    size_rx: watch::Receiver<Option<(u32, u32)>>,
     thread_handle: Option<thread::JoinHandle<()>>,
 }
 
@@ -110,11 +120,10 @@ impl ScreenCapture {
     /// Frames will be delivered via the returned receiver.
     pub fn start(monitor: &MonitorInfo) -> Result<Self, CaptureError> {
         let node_id = monitor.node_id;
-        let width = monitor.width;
-        let height = monitor.height;
         let stop_flag = Arc::new(AtomicBool::new(false));
         let pause_flag = Arc::new(AtomicBool::new(false));
         let (frame_tx, frame_rx) = mpsc::sync_channel(10); // Larger buffer to handle burst processing
+        let (size_tx, size_rx) = watch::channel(None);
 
         let stop_flag_clone = stop_flag.clone();
         let pause_flag_clone = pause_flag.clone();
@@ -122,11 +131,10 @@ impl ScreenCapture {
         let thread_handle = thread::spawn(move || {
             if let Err(e) = run_capture_loop(
                 node_id,
-                width,
-                height,
                 stop_flag_clone,
                 pause_flag_clone,
                 frame_tx,
+                size_tx,
             ) {
                 error!("Capture loop error: {}", e);
             }
@@ -136,8 +144,17 @@ impl ScreenCapture {
             stop_flag,
             pause_flag,
             frame_rx: Some(frame_rx),
+            size_rx,
             thread_handle: Some(thread_handle),
         })
+    }
+
+    pub async fn negotiated_size(&mut self) -> Result<(u32, u32), CaptureError> {
+        let size = tokio::time::timeout(FORMAT_TIMEOUT, self.size_rx.wait_for(Option::is_some))
+            .await
+            .map_err(|_| CaptureError::NoFormat)?
+            .map_err(|_| CaptureError::Stopped)?;
+        size.ok_or(CaptureError::NoFormat)
     }
 
     /// Take the frame receiver channel.
@@ -194,11 +211,10 @@ impl Drop for ScreenCapture {
 
 fn run_capture_loop(
     node_id: u32,
-    _width: u32,
-    _height: u32,
     stop_flag: Arc<AtomicBool>,
     pause_flag: Arc<AtomicBool>,
     frame_tx: mpsc::SyncSender<Frame>,
+    size_tx: watch::Sender<Option<(u32, u32)>>,
 ) -> Result<(), CaptureError> {
     info!("Starting PipeWire capture loop for node {}", node_id);
 
@@ -227,17 +243,37 @@ fn run_capture_loop(
 
     let frame_tx_clone = frame_tx.clone();
     let pause_flag_clone = pause_flag.clone();
-    let width_clone = _width;
-    let height_clone = _height;
 
     let _listener = stream
-        .add_local_listener()
-        .process(move |stream, _input: &mut ()| {
+        .add_local_listener_with_user_data(None::<VideoInfoRaw>)
+        .param_changed(move |_stream, video_info, id, param| {
+            if id != ParamType::Format.as_raw() {
+                return;
+            }
+            *video_info = param.and_then(parse_video_info);
+            if let Some(video_info) = video_info {
+                let size = video_info.size();
+                info!(
+                    "Capture format: {}x{} {:?}",
+                    size.width,
+                    size.height,
+                    video_info.format()
+                );
+                size_tx.send_replace(Some((size.width, size.height)));
+            } else if param.is_some() {
+                warn!("Unsupported capture format");
+            }
+        })
+        .process(move |stream, video_info| {
             if pause_flag_clone.load(Ordering::SeqCst) {
                 return;
             }
 
             if let Some(mut buffer) = stream.dequeue_buffer() {
+                let Some(video_info) = video_info else {
+                    return;
+                };
+                let frame_size = video_info.size();
                 let datas = buffer.datas_mut();
                 if datas.is_empty() {
                     return;
@@ -260,9 +296,9 @@ fn run_capture_loop(
                         let frame_data = slice[offset..offset + size].to_vec();
 
                         let frame = Frame {
-                            width: width_clone,
-                            height: height_clone,
-                            format: PixelFormat::Bgra, // Assuming BGRA for now
+                            width: frame_size.width,
+                            height: frame_size.height,
+                            format: video_info.format().into(),
                             stride,
                             data: FrameData::MemPtr(frame_data),
                         };
@@ -300,6 +336,17 @@ fn run_capture_loop(
     // They are dropped when function returns.
 
     Ok(())
+}
+
+fn parse_video_info(param: &Pod) -> Option<VideoInfoRaw> {
+    let (media_type, media_subtype) = parse_format(param).ok()?;
+    if media_type != MediaType::Video || media_subtype != MediaSubtype::Raw {
+        return None;
+    }
+    let mut video_info = VideoInfoRaw::new();
+    video_info.parse(param).ok()?;
+    let size = video_info.size();
+    (size.width > 0 && size.height > 0).then_some(video_info)
 }
 
 // Helpers adapted from wlx-capture
@@ -381,5 +428,49 @@ fn fourcc_to_spa(fourcc: DrmFourcc) -> VideoFormat {
         DrmFourcc::Abgr2101010 => VideoFormat::ABGR_210LE,
         DrmFourcc::Xbgr2101010 => VideoFormat::xBGR_210LE,
         _ => panic!("Unsupported format"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pipewire::spa::param::format::FormatProperties;
+    use pipewire::spa::utils::Rectangle;
+
+    fn video_info(media_type: MediaType, format: VideoFormat) -> Option<VideoInfoRaw> {
+        let bytes = obj_to_bytes(spa::pod::object!(
+            spa::utils::SpaTypes::ObjectParamFormat,
+            ParamType::Format,
+            spa::pod::property!(FormatProperties::MediaType, Id, media_type),
+            spa::pod::property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
+            spa::pod::property!(FormatProperties::VideoFormat, Id, format),
+            spa::pod::property!(
+                FormatProperties::VideoSize,
+                Rectangle,
+                Rectangle {
+                    width: 2560,
+                    height: 1440
+                }
+            ),
+        ))
+        .unwrap();
+        parse_video_info(Pod::from_bytes(&bytes).unwrap())
+    }
+
+    #[test]
+    fn reads_size_and_pixel_format_from_negotiated_format() {
+        for (format, expected) in [
+            (VideoFormat::BGRx, PixelFormat::Bgrx),
+            (VideoFormat::RGBA, PixelFormat::Rgba),
+        ] {
+            let info = video_info(MediaType::Video, format).unwrap();
+            assert_eq!((info.size().width, info.size().height), (2560, 1440));
+            assert_eq!(PixelFormat::from(info.format()), expected);
+        }
+    }
+
+    #[test]
+    fn rejects_formats_that_are_not_video() {
+        assert!(video_info(MediaType::Audio, VideoFormat::BGRx).is_none());
     }
 }

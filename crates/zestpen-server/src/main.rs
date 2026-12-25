@@ -177,7 +177,6 @@ pub async fn run_server_async(
     {
         let mut guard = stats.lock().unwrap();
         guard.status = "Initializing...".to_string();
-        guard.resolution = format!("{}x{}", monitor.width, monitor.height);
     }
 
     // Create virtual tablet
@@ -201,19 +200,20 @@ pub async fn run_server_async(
         guard.mapping = mapping_message;
     }
 
+    info!("Starting screen capture...");
+    let mut capture = ScreenCapture::start(&monitor)?;
+    let (width, height) = capture.negotiated_size().await?;
+    stats.lock().unwrap().resolution = format!("{width}x{height}");
+
     // Create encoder
     let encoder_config = EncoderConfig {
-        width: monitor.width,
-        height: monitor.height,
+        width,
+        height,
         fps: config.fps,
         bitrate: config.bitrate,
         keyframe_interval: config.keyframe_interval,
     };
     let encoder = VideoEncoder::new(encoder_config)?;
-
-    // Start screen capture
-    info!("Starting screen capture...");
-    let capture = ScreenCapture::start(&monitor)?;
 
     // Start UDP server (for video streaming to client)
     let udp_bind_addr: SocketAddr = format!("0.0.0.0:{}", config.port).parse()?;
@@ -256,8 +256,6 @@ pub async fn run_server_async(
         capture,
         encoder,
         tablet,
-        monitor.width,
-        monitor.height,
         config.fps,
         stats,
         running,
@@ -274,11 +272,9 @@ fn reset_tablet(tablet: &mut VirtualTablet) {
 async fn run_server(
     udp_server: UdpServer,
     tcp_server: TcpServer,
-    capture: ScreenCapture,
+    mut capture: ScreenCapture,
     encoder: VideoEncoder,
     mut tablet: VirtualTablet,
-    width: u32,
-    height: u32,
     fps: u32,
     stats: Arc<Mutex<ServerStats>>,
     running: Arc<AtomicBool>,
@@ -407,6 +403,7 @@ async fn run_server(
                                             continue;
                                         }
                                         // Send ConnectAck
+                                        let (width, height) = capture.negotiated_size().await?;
                                         let ack = encode_control(&ControlPacket::ConnectAck { width, height })?;
                                         let _ = tcp_server.send_to_client(c.tcp_client_id, &ack).await;
                                         info!("Client handshake complete");

@@ -28,9 +28,7 @@ pub struct MonitorInfo {
     /// Selected monitor origin in compositor coordinates.
     pub position: Option<(i32, i32)>,
     pub mapping_id: Option<String>,
-    /// Width of the captured area.
     pub width: u32,
-    /// Height of the captured area.
     pub height: u32,
     /// Restore token for persistent selection.
     pub restore_token: Option<String>,

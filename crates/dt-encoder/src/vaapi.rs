@@ -216,6 +216,14 @@ impl VideoEncoder {
 
     /// Encode a captured frame.
     pub fn encode(&mut self, frame: &Frame) -> Result<Option<EncodedFrame>, EncoderError> {
+        if (frame.width, frame.height) != (self.config.width, self.config.height) {
+            *self = Self::new(EncoderConfig {
+                width: frame.width,
+                height: frame.height,
+                ..self.config.clone()
+            })?;
+        }
+
         let mut buffer = match &frame.data {
             FrameData::MemPtr(data) => {
                 let normalized = self.normalize_frame_data(frame, data)?;
