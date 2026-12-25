@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           zestpen
-Version:        1.1.2
+Version:        1.1.3
 Release:        1%{?dist}
 Summary:        Use an Android tablet as a pen display
 
